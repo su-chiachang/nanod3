@@ -44,6 +44,11 @@ func _data() -> void:
 		if d.rooms.size() < 7 or d.start_room == d.boss_room: bad += 1
 	ok(bad == 0, "40 個 seed 的房間全部連通"); ok(Dungeon.new(77).floor_cells == Dungeon.new(77).floor_cells and Dungeon.new(77).floor_cells != Dungeon.new(78).floor_cells, "同 seed 可重現")
 
+func _press(n: Node, t: String) -> void:
+	for b: Button in n.find_children("*", "Button", true, false):
+		if not b.disabled and not b.is_queued_for_deletion() and b.text.begins_with(t): b.pressed.emit(); return
+	ok(false, "找不到可按的按鈕：" + t)
+
 func _game(arg: String, full: bool) -> void:
 	var g = load("res://scenes/main.tscn").instantiate(); root.add_child(g); await process_frame; g.set_process(false); g.started = true; g.can_save = false
 	var P: Player = g.P; var dt := 1.0 / 30.0
@@ -66,6 +71,23 @@ func _game(arg: String, full: bool) -> void:
 		g.SAVE = "user://test_save.dat"; g.can_save = true; g.S.lvl = 7; g.S.ash = 123; g.save(); var want := str(g.S); g.S = Data.fresh(); g._load(); ok(str(g.S) == want and g.S.lvl == 7, "存檔寫入磁碟後可讀回")
 		var f := FileAccess.open(g.SAVE, FileAccess.WRITE); f.store_string("x"); f.close(); g.S = Data.fresh(); g._load(); ok(g.S.lvl == 1 and FileAccess.file_exists(g.SAVE + ".bad"), "損毀存檔會備份且不當機")
 		DirAccess.remove_absolute(g.SAVE); DirAccess.remove_absolute(g.SAVE + ".bad"); g.can_save = false; g.S.seed = 1001
+	# 介面按鈕：走玩家真正會按的路徑
+	if not full:
+		var ui: Ui = g.ui; g.S = Data.fresh(); g.S.seed = 1001; g.S.ash = 999; var rg := RandomNumberGenerator.new(); rg.seed = 4
+		for i in 6: g.S.bag.append(Data.make_item(rg, 8, [0, 1, 2, 3, 2, 1][i], ["helm", "chest", "glove", "boot", "helm", "ring"][i]))
+		ui.toggle(ui.inv); await process_frame; ok(g.paused, "開啟行囊會暫停"); var it2: Dictionary = g.S.bag[3]
+		ui._click(it2, ""); await process_frame; ui._click(it2, ""); await process_frame; ok(is_same(g.S.eq.boot, it2) and g.S.bag.size() == 5, "點兩下裝備物品")
+		ui._click(it2, "boot"); await process_frame; await process_frame; _press(ui.detail, "強化"); await process_frame; ok(it2.up == 1 and g.S.ash < 999, "強化按鈕")
+		var a0: int = g.S.ash; ui._salvage(g.S.bag[2]); await process_frame; ok(g.S.ash > a0 and g.S.bag.size() == 4, "分解單件"); ui._salvage_low(); await process_frame; ok(g.S.bag.size() == 1 and g.S.bag[0].r == 2, "批次分解只留稀有以上")
+		g.S.pts = 2; ui.toggle(ui.tree); await process_frame; _press(ui.tnodes, "強化"); await process_frame; await process_frame; _press(ui.tnodes, "學習"); await process_frame
+		ok(g.S.pts == 0 and g.S.rank.reduce(func(a, b): return a + b) + g.S.pas.reduce(func(a, b): return a + b) == 5, "技能樹按鈕會花點數升級")
+		ui.toggle(ui.menu); var sl := ui.menu.find_children("*", "HSlider", true, false); sl[0].value = .3; sl[1].value = .8; ok(is_equal_approx(g.S.vol, .3) and is_equal_approx(root.scaling_3d_scale, .8), "設定滑桿生效")
+		var rb: Button = ui.menu.find_children("*", "Button", true, false).filter(func(b): return b.text.begins_with("重新開始"))[0]; g.S.lvl = 9; rb.pressed.emit(); ok(g.S.lvl == 9, "重新開始需二次確認"); rb.pressed.emit(); await process_frame
+		ok(g.S.lvl == 1 and not g.paused and is_equal_approx(g.S.vol, .3), "重新開始清除進度並保留設定")
+		var mb := InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_LEFT; mb.pressed = true; g._unhandled_input(mb); ok(g.hold_l, "左鍵按下被接收"); g.hover = null; P.tgt = null; P.loot = null; g.aim = P.p + Vector2(0, 2); var q0 := P.p
+		for k in 10: g.step(dt)
+		mb = mb.duplicate(); mb.pressed = false; g._unhandled_input(mb); ok(P.p.distance_to(q0) > .5 and not g.hold_l, "按住左鍵朝游標移動")
+		g.S.seed = 1001; g.S.scale = .67; g.apply_settings(); g.enter()
 	# 六種技能都能造成傷害
 		g.S.rank = [1, 1, 1, 1, 1, 1]; g.ST = Data.stats(g.S)
 		for i in 6:
