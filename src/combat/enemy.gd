@@ -3,7 +3,7 @@ class_name Enemy extends RefCounted
 var g; var kind: String; var K: Dictionary; var rig: Rig; var p: Vector2; var a: float; var r: float; var lv: int
 var hp: float; var hpm: float; var dmg: float; var sp: float; var elite := ""; var name: String
 var st := "idle"; var t := 0.0; var cd := randf(); var wt := 1.0; var act := ""; var done := false
-var stun := 0.0; var frz := 0.0; var flash := 0.0; var push := Vector2.ZERO; var run := 0.0; var seen := 0.0
+var stun := 0.0; var frz := 0.0; var flash := 0.0; var jolt := 0.0; var push := Vector2.ZERO; var run := 0.0; var seen := 0.0
 var dead := false; var gone := false; var phase := 0; var intro := false; var mode := ""; var rain := 0.0; var los_t := 0.0; var sees := false; var clear := false; var home: Vector2; var nr := .5; var room := -1; var vis := true
 
 func _init(game, k: String, pos: Vector2, level: int, el := "") -> void:
@@ -25,9 +25,9 @@ func wake(chain := true) -> void:
 	if kind == "boss" and not intro: intro = true; g.say("燼冠主教 莫瓦倫", "「你的骨，亦將成薪。」"); g.fx.shake = .7; g.sfx("roar")
 
 func step(dt: float) -> void:
-	flash = maxf(0, flash - dt * 7); seen = maxf(0, seen - dt); var d3: Vector2 = g.P.p - p; var d := d3.length()
+	flash = maxf(0, flash - dt * 7); jolt = maxf(0, jolt - dt * 5); rig.jolt = jolt * (.35 if kind == "boss" else .6 if kind == "brute" else 1.0); seen = maxf(0, seen - dt); var d3: Vector2 = g.P.p - p; var d := d3.length()
 	if dead:
-		t += dt; rig.pose(dt, 0, "dead", 0, g.time); var k := smoothstep(0, .5, t); rig.skel.rotation.x = -k * PI * .5; rig.skel.position.y = k * .16; rig.par("flash", 0.0); rig.par("dissolve", smoothstep(1.4, 3.4, t))
+		t += dt; p = g.D.resolve(p + push * dt * 2.4, nr); push *= exp(-dt * 6); rig.position.x = p.x; rig.position.z = p.y; rig.pose(dt, 0, "dead", 0, g.time); var k := smoothstep(0, .5, t); rig.skel.rotation.x = -k * PI * .5; rig.skel.position.y = k * .16; rig.par("flash", 0.0); rig.par("dissolve", smoothstep(1.4, 3.4, t))
 		if t > 3.5: rig.queue_free(); gone = true
 		return
 	var nv := d < 27.0
@@ -66,6 +66,7 @@ func step(dt: float) -> void:
 		var m2: float = r + g.P.r * .7
 		if d < m2 and d > .01 and g.P.act != "leap": p = g.D.resolve(p - d3 / d * (m2 - d), nr)
 		rig.ph += dt * sp * 2.5 * signf(go if go != 0 else run); rig.pose(dt, run, pact, k, g.time)
+	elif frz <= 0: rig.pose(dt, 0, "", 0, g.time)  # 硬直時仍要播放受擊姿勢
 	_sync(); rig.par("flash", flash); rig.par("frost", clampf(frz * 3, 0, 1))
 
 func _begin(d: float) -> void:

@@ -12,10 +12,26 @@ def verb(x,l=1.0,w=.3):
 def save(n,x,g=.8): x=np.tanh(x/np.abs(x).max()*1.3)*g/np.tanh(1.3); w=wave.open(f'assets/audio/{n}.wav','wb'); w.setparams((1,2,R,0,'NONE','')); w.writeframes((x*32767).astype('<i2').tobytes()); w.close()
 def pad(x,n): o=np.zeros(max(n,len(x))); o[:len(x)]=x; return o
 def mix(*a): n=max(map(len,a)); return sum(pad(x,n) for x in a)
+def at(x,d): return np.r_[np.zeros(int(R*d)),x]
+def drive(x,k): return np.tanh(x/np.abs(x).max()*k)
+def crack(f,d=.05): return filt(nz(d),f*.6,f*1.7)*env(d,.0004,11)+.5*tone(f,f*.7,d)*env(d,.0004,12)
+def bright(x,f=900,g=.7): return x+g*filt(x,f,9000)  # 補中高頻，筆電喇叭才聽得到打擊
+def lvl(x,a): return x/np.sqrt((x**2).mean())*a
+def thump(f0,f1,d,k=6): return tone(f0,f1,d)*env(d,.001,k)
 for i in range(3):
-    s=1+.13*i; d=.22; save(f'swing{i}',filt(nz(d),500*s,3200*s)*np.sin(np.pi*t(d)/d)**2,.4)
-    save(f'hit{i}',verb(mix(filt(nz(.16),200,2600*s)*env(.16,.001,8),.9*tone(170*s,48,.2)*env(.2,.002,6),.25*filt(nz(.09),2500,8000)*env(.09,.001,9)),.35,.18),.7)
-save('boom',verb(mix(filt(nz(.9),25,700)*env(.9,.003,6),1.2*tone(90,26,.9)*env(.9,.003,5),.4*filt(nz(.2),700,5000)*env(.2,.001,8)),1.6,.35),.95)
+    s=1+.12*i
+    # 揮砍：音高先升後降的破風聲，加一點刀刃金屬尾音
+    d=.24; x=t(d)/d; sw=sum(filt(nz(d),f*s,f*2.2*s)*np.exp(-((x-c)/.16)**2)*a for f,c,a in [(450,.35,.7),(1100,.5,1),(2300,.6,.6)]); save(f'swing{i}',mix(sw,.05*tone(3900*s,3600*s,.22)*env(.22,.05,5)),.42)
+    # 砍肉：刀刃切入的尖銳瞬態＋濕潤中頻＋低頻重擊
+    wet=filt(nz(.16),350,1900*s)*env(.16,.001,6)*(1+.8*np.sin(2*np.pi*(46+9*i)*t(.16)))
+    save(f'flesh{i}',verb(bright(drive(mix(lvl(filt(nz(.05),1800,9000)*env(.05,.0004,6),.55),lvl(at(wet,.004),.42),lvl(at(thump(165*s,52,.2),.003),.42)),1.8)),.25,.08),.85)
+    # 碎骨：多段錯落的脆裂聲＋較短的低頻
+    save(f'bone{i}',verb(bright(drive(mix(lvl(mix(crack(1900*s),*[at(crack(f*s)*a,q) for f,a,q in [(2700,.7,.013),(1300,.8,.027),(3300,.45,.046),(2100,.35,.071)]]),.5),lvl(thump(190*s,60,.14),.4)),1.8)),.25,.1),.8)
+# 重擊疊加層（爆擊、第三段、躍擊）：次低頻下墜＋失真碎裂＋短促金屬聲
+save('heavy',verb(bright(drive(mix(lvl(thump(130,38,.38,5),.5),lvl(filt(nz(.12),400,6000)*env(.12,.0005,6),.6),sum(tone(f,f*.985,.35)*env(.35,.0005,8)*a for f,a in [(820,.16),(1370,.12),(2210,.09),(3480,.05)])),2.0)),.5,.14),.95)
+# 斃命：骨肉撕裂的長尾
+save('kill',verb(bright(drive(mix(lvl(thump(140,42,.3),.42),lvl(filt(nz(.28),500,4500)*env(.28,.001,6)*(1+np.sin(2*np.pi*31*t(.28))),.42),*[at(crack(f)*.5,q) for f,q in [(1500,.03),(2300,.06),(1100,.1)]]),1.8)),.5,.16),.8)
+save('boom',verb(bright(mix(filt(nz(.9),25,700)*env(.9,.003,6),1.2*tone(90,26,.9)*env(.9,.003,5),.4*filt(nz(.2),700,5000)*env(.2,.001,8)),500,3),1.6,.35),.95)
 save('fire',verb(filt(nz(.6),150,2200)*np.minimum(t(.6)/.06,1)*np.exp(-5*t(.6)),.6,.2),.6)
 ice=sum(tone(f,f*.97,.9)*env(.9,.001,7+i) for i,f in enumerate([1870,2630,3410,4490,5210])); save('ice',verb(mix(ice*.3,filt(nz(.5),3000,9000)*env(.5,.002,7)),1.3,.4),.55)
 save('hurt',verb(mix(filt(nz(.2),150,900)*env(.2,.003,6),.7*tone(210,85,.25)*env(.25,.004,5)),.3,.15),.6)

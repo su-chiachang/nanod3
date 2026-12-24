@@ -31,7 +31,7 @@ func cast(i: int, at: Vector2) -> void:
 	if i == 4: _start("nova", .45)
 	if i == 5: _start("met", .6); met = {t = 4.0, n = 0.0, c = at}
 func _start(n: String, d: float) -> void: act = n; t = 0; prev = 0; dur = d
-func swing() -> void: combo += 1; _start("slash", .44 / (1.0 + g.ST.aspd / 100.0))
+func swing() -> void: combo += 1; _start("slash", (.52 if combo % 3 == 0 else .42) / (1.0 + g.ST.aspd / 100.0))
 func _at(f: float) -> bool: return prev < f * dur and t >= f * dur
 
 func go_to(q: Vector2) -> void:
@@ -54,8 +54,9 @@ func step(dt: float) -> void:
 		match act:
 			"slash":
 				var big := combo % 3 == 0; pact = "over" if big else "swing_r" if combo % 3 == 1 else "swing_l"
-				if _at(.34): _hit_arc(big)
-				p = g.D.resolve(p + dir() * dt * 1.5, r)
+				if _at(.52 if big else .45): _hit_arc(big)
+				if _at(.2): g.sfx("swing%d" % (combo % 3), 1.0 if big else 0.0)
+				p = g.D.resolve(p + dir() * dt * (7.5 if big else 5.0) * (1.0 if k > .25 and k < .5 else .1), r)  # 出刀瞬間踏步
 			"wave": pact = "swing_r"; if _at(.4): _wave(rank(2)); g.sfx("fire"); g.fx.flash(p, Fx.FIRE, 5)
 			"nova": pact = "cast"; if _at(.45): _nova()
 			"met": pact = "cast"
@@ -69,7 +70,7 @@ func step(dt: float) -> void:
 				pact = "spin"; fury -= 24 * dt; spin += dt * 17; wt -= dt
 				if wt <= 0:
 					wt = .24; g.sfx("swing%d" % (randi() % 3), -4); g.fx.slash(p, a + spin, 3, Color(1, .36, .14), true); g.fx.slash(p, a + spin + PI, 3, Color(1, .6, .28), true)
-					for e in g.near(p, 2.8): g.hit(e, .62 * rank(1), {kb = -3.0 if g.ST.pw.has("glove") else .6})
+					for e in g.near(p, 2.8): g.hit(e, .62 * rank(1), {kb = -3.0 if g.ST.pw.has("glove") else .6, w = .5})
 				var q: Vector2 = mv if mv != Vector2.ZERO else (g.aim - p).normalized() if g.aim.distance_to(p) > .6 else Vector2.ZERO
 				p = g.D.resolve(p + q * sp * .8 * dt, r)
 				if not g.hold_r or fury <= 0: t = dur
@@ -112,15 +113,15 @@ func step(dt: float) -> void:
 	rig.position = Vector3(p.x, y, p.y); rig.rotation.y = a + spin; rig.pose(dt, run, pact, k, g.time); rig.par("flash", 0.0)
 
 func _hit_arc(big: bool) -> void:
-	g.sfx("swing%d" % (combo % 3)); g.fx.slash(p, a, 3.2 if big else 2.8, Color(1, .52, .22), combo % 3 == 2, 0.0 if big else .12); var n := 0
+	g.fx.slash(p, a, 3.2 if big else 2.8, Color(1, .52, .22), combo % 3 == 2, 0.0 if big else .12); var n := 0
 	for e in g.near(p, 2.5):
-		if absf(angle_difference(a, atan2(e.p.x - p.x, e.p.y - p.y))) < 1.25: g.hit(e, (1.5 if big else 1.0) * rank(0), {kb = 4.0 if big else 2.0}); n += 1
+		if absf(angle_difference(a, atan2(e.p.x - p.x, e.p.y - p.y))) < 1.25: g.hit(e, (1.5 if big else 1.0) * rank(0), {kb = 6.0 if big else 2.5, w = 2.0 if big else 1.0}); n += 1
 	if n: fury = minf(100, fury + (7 + n * 2) * (1.0 + g.ST.fury / 100.0)); g.fx.shake = maxf(g.fx.shake, .07)
 	if big and g.ST.pw.has("weapon"): _wave(.6); g.sfx("fire", -6)
 func _wave(m: float) -> void: g.shoot(p + dir(), a, 19, 1.9 * m, true, null)
 func _slam(rad: float, m: float) -> void:
 	g.fx.boom(p, rad); g.fx.burst("dust", Vector3(p.x, .3, p.y)); g.sfx("boom")
-	for e in g.near(p, rad): g.hit(e, m * rank(3), {kb = 5.0, stun = 1.4})
+	for e in g.near(p, rad): g.hit(e, m * rank(3), {kb = 6.0, stun = 1.4, w = 2.0})
 func _nova() -> void:
 	g.sfx("ice"); g.fx.boom(p, 5.5, true)
 	for e in g.near(p, 5.5): g.hit(e, 1.1 * rank(4), {kb = 1.0}); e.frz = 1.0 if e.kind == "boss" else 2.5

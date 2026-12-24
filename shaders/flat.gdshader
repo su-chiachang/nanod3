@@ -7,7 +7,7 @@ instance uniform float p = 0.;
 void fragment(){
 	vec2 q=(UV-.5)*2.;float d=length(q),a=0.;vec3 c=col.rgb*2.;float an=atan(q.y,q.x);
 	if(mode==0){float h=p*1.7,k=(h-UV.x)/.75;if(k<0.||k>1.)discard;a=(1.-k)*(1.-k)*smoothstep(0.,.6,UV.y)*smoothstep(1.,.93,UV.y)*(1.-p*.4);a*=.6;c=mix(c,vec3(2.2),pow(UV.y,9.)*.5);}
-	else if(mode==1){float e=sqrt(p);a=smoothstep(e-.35,e,d)*smoothstep(e+.02,e,d)*(1.-p)*.45;}
+	else if(mode==1){float e=sqrt(p);a=smoothstep(e-.2,e,d)*smoothstep(e+.02,e,d)*smoothstep(0.,.08,p)*(1.-p)*.5;}
 	else if(mode==2){a=smoothstep(.95+.08*sin(an*9.),.1,d)*(1.-p)*.55;}
 	else if(mode==3){if(d>1.)discard;a=max(smoothstep(.93,.98,d),step(d,p)*.28+.07+.12*step(.5,fract(an*3.8197))*step(.86,d));}
 	else if(mode==4){a=(1.-UV.y)*0.;a=pow(UV.y,1.6)*.7*(1.-abs(q.x));}

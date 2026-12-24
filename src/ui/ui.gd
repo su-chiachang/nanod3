@@ -101,7 +101,7 @@ func draw_over(o: Control) -> void:
 		used.append(r); d.box = r; var c: Color = Data.RCOL[d.it.r]; o.draw_rect(r, Color("3a2c1e") if g.hover_loot == d else Color(.04, .035, .03, .86)); o.draw_rect(r, c, false, 2.0 if d.it.r == 3 else 1.0); _text(o, d.it.name, r.get_center() + Vector2(0, 7), 19, c)
 	for i in range(g.nums.size() - 1, -1, -1):
 		var n: Dictionary = g.nums[i]; n.t += dt; if n.t > .95: g.nums.remove_at(i); continue
-		var c: Color = n.c; c.a = clampf(2.2 - n.t * 2.4, 0, 1); _text(o, n.s, cam.unproject_position(n.p + Vector3(0, n.t * 1.3, 0)), int(n.z * (1.0 + .6 * maxf(0, 1.0 - n.t * 8))), c)
+		var c: Color = n.c; c.a = clampf((.95 - n.t) * 4, 0, 1); _text(o, n.s, cam.unproject_position(n.p + Vector3(0, .9 * (1.0 - exp(-n.t * 7)), 0)), int(n.z * (1.0 + (1.1 if n.z > 30 else .6) * maxf(0, 1.0 - n.t * 7))), c)
 	_map(o)
 func _text(o: Control, s: String, p: Vector2, z: int, c: Color) -> void:
 	var q := p - Vector2(bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, z).x / 2, 0); o.draw_string_outline(bold, q, s, HORIZONTAL_ALIGNMENT_LEFT, -1, z, 7, Color(.05, .02, .015, c.a)); o.draw_string(bold, q, s, HORIZONTAL_ALIGNMENT_LEFT, -1, z, c)

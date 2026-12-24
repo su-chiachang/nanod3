@@ -1,6 +1,6 @@
 class_name Bot extends RefCounted
 ## 自動遊玩：給煙霧測試、效能量測與截圖用。執行：godot -- --bot --shots --secs=60
-var g; var shots := false; var secs := 1e9; var ft := PackedFloat32Array(); var el := 0.0; var next := 3.0; var n := 0; var goal := -1; var wait := 0.0; var warp := false; var bench := false; var nofoes := false
+var g; var shots := false; var secs := 1e9; var ft := PackedFloat32Array(); var el := 0.0; var next := 3.0; var n := 0; var goal := -1; var wait := 0.0; var warp := false; var bench := false; var nofoes := false; var frozen := 0.0
 func _init(game, args: PackedStringArray) -> void:
 	g = game; shots = args.has("--shots"); warp = args.has("--bossroom")
 	for a in args: if a.begins_with("--secs="): secs = float(a.get_slice("=", 1))
@@ -76,13 +76,14 @@ func _walk(p: Vector2, dt: float) -> void: wait -= dt; if g.P.goal == null or wa
 func after(raw: float) -> void:
 	el += raw
 	if nofoes: for e in g.foes: e.rig.visible = false
+	if g.stop > 0: frozen += raw
 	if el > 2:
 		var v: RID = g.get_viewport().get_viewport_rid(); RenderingServer.viewport_set_measure_render_time(v, true)
 		cost += Vector4(Performance.get_monitor(Performance.TIME_PROCESS) * 1000, RenderingServer.viewport_get_measured_render_time_cpu(v), RenderingServer.viewport_get_measured_render_time_gpu(v), RenderingServer.get_frame_setup_time_cpu())
 	if el > 2: ft.append(raw * 1000)
-	if shots and el > next: next += 4.0; DirAccess.make_dir_recursive_absolute("res://reports/screenshots"); g.get_viewport().get_texture().get_image().save_jpg("res://reports/screenshots/%s_%02d.jpg" % ["boss" if warp else "shot", n], .9); n += 1
+	if shots and el > next and (not OS.get_cmdline_user_args().has("--hits") or g.stop > .05): next += 4.0; DirAccess.make_dir_recursive_absolute("res://reports/screenshots"); g.get_viewport().get_texture().get_image().save_jpg("res://reports/screenshots/%s_%02d.jpg" % ["boss" if warp else "shot", n], .9); n += 1
 	if el > secs:
 		var s := Array(ft); s.sort(); var sum := 0.0; for x in s: sum += x
 		var m := sum / s.size(); print("PERF frames=%d avg_ms=%.2f fps=%.1f p95_ms=%.2f p99_ms=%.2f max_ms=%.1f draws=%d prims=%d vram_mb=%.0f mem_mb=%.0f gpu=%s res=%s scale=%.2f" % [s.size(), m, 1000 / m, s[int(s.size() * .95)], s[int(s.size() * .99)], s[-1], Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, RenderingServer.get_video_adapter_name(), g.get_viewport().get_visible_rect().size, g.S.scale])
 		print("COST process=%.1f render_cpu=%.1f gpu=%.1f setup=%.1f foes=%d" % [cost.x / s.size(), cost.y / s.size(), cost.z / s.size(), cost.w / s.size(), g.foes.filter(func(e): return not e.dead and e.vis).size()])
-		print("RUN lvl=%d kills=%d hp=%d explored=%d boss_dead=%s dead=%s" % [g.S.lvl, g.kills, g.P.hp, g.explored.size(), g.boss.dead, g.P.dead]); g.get_tree().quit()
+		print("HITSTOP %.0f%%" % (100 * frozen / el)); print("RUN lvl=%d kills=%d hp=%d explored=%d boss_dead=%s dead=%s" % [g.S.lvl, g.kills, g.P.hp, g.explored.size(), g.boss.dead, g.P.dead]); g.get_tree().quit()

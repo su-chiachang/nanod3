@@ -6,6 +6,7 @@ const ICE := Color(.35, .68, 1)
 const P := {
 	blood = {n = 14, c = Color(.3, .008, .006), c2 = Color(.1, .002, .002), v = [2, 6], g = 13, s = .2, l = .65, e = 1.0, up = .5, er = .3, mix = true, sh = .15},
 	bone = {n = 10, c = Color(.42, .36, .27), c2 = Color(.2, .17, .13), v = [2, 6], g = 14, s = .13, l = .7, e = 1.0, up = .5, er = 0.0, mix = true, sh = .15},
+	chunk = {n = 12, c = Color(.2, .17, .14), c2 = Color(.09, .07, .06), v = [4, 9], g = 17, s = .3, l = .85, e = 1.0, up = .6, er = 0.0, mix = true, sh = .2},
 	spark = {n = 9, c = Color(1, .7, .32), c2 = Color(1, .25, .05), v = [3, 9], g = 8, s = .07, l = .35, e = 5.0, up = .3, er = 0.0, mix = false, sh = .1},
 	fire = {n = 34, c = Color(1, .5, .14), c2 = Color(.8, .08, .02), v = [2, 8], g = 1, s = .95, l = .6, e = 1.7, up = .55, er = 1.0, mix = false, sh = .5},
 	ember = {n = 26, c = Color(1, .6, .2), c2 = Color(1, .2, .03), v = [3, 10], g = 7, s = .09, l = .95, e = 6.0, up = .8, er = 0.0, mix = false, sh = .4},
@@ -98,21 +99,22 @@ func ring(p: Vector2, r: float, c: Color, d := .5) -> void: shape(1, p, r, c, d,
 func scorch(p: Vector2, r: float, c := FIRE, d := 1.6) -> void: shape(2, p, r, c, d, 0, .07)
 func boom(p: Vector2, r: float, ice := false) -> void:
 	var c := ICE if ice else FIRE; ring(p, r * 1.25, c); scorch(p, r * .95, c); var v := Vector3(p.x, .5, p.y)
-	burst("ice" if ice else "fire", v); burst("shard" if ice else "ember", v); burst("smoke", v); flash(p, c, 9); shake = maxf(shake, .4)
+	burst("chunk", v); burst("ice" if ice else "fire", v); burst("shard" if ice else "ember", v); burst("smoke", v); flash(p, c, 9); shake = maxf(shake, .4)
 
 func meteor(to: Vector2, dur: float) -> void:
 	var m := MeshInstance3D.new(); var s := SphereMesh.new(); s.radius = .55; s.height = 1.1; s.radial_segments = 9; s.rings = 5; m.mesh = s; var k := StandardMaterial3D.new(); k.albedo_color = Color(.08, .03, .02); k.emission_enabled = true; k.emission = Color(1, .35, .06); k.emission_energy_multiplier = 5; m.material_override = k
 	var g := emitter("flame"); g.scale = Vector3.ONE * 2.2; g.local_coords = false; m.add_child(g); add_child(m); _live.append({m = m, t = 0.0, d = dur, to = to})
 
-func tick(dt: float) -> void:
-	shake = maxf(0, shake - dt * 1.6)
+## 頓幀只凍住角色：光效用真實時間 raw；預警圈與隕石要對準傷害時機，仍用遊戲時間 dt
+func tick(dt: float, raw: float) -> void:
+	shake = maxf(0, shake - raw * 1.6)
 	for i in range(_live.size() - 1, -1, -1):
-		var f := _live[i]; f.t += dt
+		var f := _live[i]; f.t += dt if f.has("to") or f.m.material_override == _flat.get(3) else raw
 		if f.t >= f.d: f.m.queue_free(); _live.remove_at(i); continue
 		if f.has("to"): var q: float = 1.0 - f.t / f.d; f.m.position = Vector3(f.to.x - q * 5, .3 + q * 15, f.to.y - q * 5)
 		else: f.m.set_instance_shader_parameter("p", f.t / f.d)
 	for l in _lights:
-		if l.e > .02: l.e *= exp(-dt * 7); l.l.light_energy = l.e
+		if l.e > .02: l.e *= exp(-raw * 7); l.l.light_energy = l.e
 		else: l.l.visible = false
 
 func clear() -> void:

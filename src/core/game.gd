@@ -3,7 +3,7 @@ extends Node3D
 var SAVE := "user://save.dat"
 var S := Data.fresh(); var ST := {}; var D: Dungeon; var level: Level; var P: Player; var fx: Fx; var ui: Ui; var world := Node3D.new()
 var foes: Array[Enemy] = []; var drops: Array[Dictionary] = []; var shots: Array[Dictionary] = []; var strikes: Array[Dictionary] = []; var fires: Array[Dictionary] = []; var timers: Array[Dictionary] = []; var nums: Array[Dictionary] = []
-var boss: Enemy; var portal := {}; var time := 0.0; var stop := 0.0; var started := false; var paused := false; var live := true; var can_save := true
+var boss: Enemy; var portal := {}; var time := 0.0; var stop := 0.0; var stop_cd := 0.0; var kick := Vector2.ZERO; var punch := 0.0; var started := false; var paused := false; var live := true; var can_save := true
 var aim := Vector2.ZERO; var hold_l := false; var hold_r := false; var stand := false; var hover: Enemy; var hover_loot = null; var bot: Bot = null
 var cam := Camera3D.new(); var focus := Vector2.ZERO; var sun := DirectionalLight3D.new(); var lamp := OmniLight3D.new(); var env := Environment.new(); var flow_t := 0.0; var waves := {}; var explored := {}; var rng := RandomNumberGenerator.new(); var kills := 0; var seals := 0; var need := 3; var run_t := 0.0
 var _snd := {}; var _voices: Array[AudioStreamPlayer] = []; var _vi := 0; var _last := {}; var amb := AudioStreamPlayer.new()
@@ -31,7 +31,8 @@ func apply_settings() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(S.vol, .0001)))
 
 func _setup_audio() -> void:
-	for f in ["swing0", "swing1", "swing2", "hit0", "hit1", "hit2", "boom", "fire", "ice", "hurt", "die", "loot", "legend", "level", "potion", "roar", "step", "click"]: _snd[f] = load("res://assets/audio/%s.wav" % f)
+	for f in ["swing0", "swing1", "swing2", "flesh0", "flesh1", "flesh2", "bone0", "bone1", "bone2", "heavy", "kill", "boom", "fire", "ice", "hurt", "die", "loot", "legend", "level", "potion", "roar", "step", "click"]: _snd[f] = load("res://assets/audio/%s.wav" % f)
+	if AudioServer.get_bus_effect_count(0) == 0: AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())  # 多層打擊聲疊加時防爆音
 	for i in 20: var a := AudioStreamPlayer.new(); add_child(a); _voices.append(a)
 	amb.stream = load("res://assets/audio/ambient.wav"); amb.stream.loop_mode = AudioStreamWAV.LOOP_FORWARD; amb.stream.loop_end = 32000 * 24; amb.volume_db = -9; add_child(amb)
 	if live: amb.play()
@@ -83,14 +84,26 @@ func hit(e: Enemy, mult: float, o := {}) -> void:
 	var crit: bool = randf() * 100 < ST.crit; var d: float = maxf(1, roundf(ST.atk * mult * randf_range(.9, 1.1) * (1.0 + ST.cdmg / 100.0 if crit else 1.0) * (1.2 if e.frz > 0 else 1.0)))
 	e.hp -= d; e.flash = 1; e.seen = 4; e.wake(); var h := Vector3(e.p.x, 1.1 * e.rig.size, e.p.y); num(h + Vector3(0, .9 * e.rig.size, 0), str(int(d)), Color("ffd34a") if crit else Color("f2ece0"), 36 if crit else 24)
 	var s: float = {boss = .05, brute = .4}.get(e.kind, 1.0); var q := e.p - P.p; e.push += q.normalized() * o.get("kb", 2.5) * s
+	# w 為打擊重量：0 持續傷害、.5 旋風斬、1 一般、2 重擊
+	var w: float = o.get("w", 1.0); var heavy := w >= 2 or (crit and w >= 1); var dir2 := q.normalized()
+	if w > 0:
+		e.jolt = 1.4 if heavy else .8; impact(.1 if heavy else .05 if w >= 1 else .022, dir2 * (.42 if heavy else .16 * w), .9 if heavy else 0.0)
+		if e.kind in ["skel", "ghoul", "cult"] and w >= 1: e.stun = maxf(e.stun, .3 if heavy else .14)
+		fx.shape(1, e.p, 1.5 if heavy else .8, Color(1, .85, .6), .2 if heavy else .13, 0, h.y); fx.burst("spark", h - Vector3(dir2.x, 0, dir2.y) * .3)
+		if heavy: fx.ring(e.p, 1.9, Color(1, .7, .35), .28); fx.burst("chunk", h, .8); fx.flash(e.p, Color(1, .75, .45), 5); sfx("heavy", -1)
 	if o.has("stun") and e.kind != "boss": e.stun = maxf(e.stun, o.stun)
-	fx.burst("bone" if e.kind in ["skel", "boss"] else "blood", h, 1.0 if crit else .6); fx.burst("spark", h)
+	fx.burst("bone" if e.kind in ["skel", "boss"] else "blood", h, 1.0 if heavy else .6)
 	if ST.leech: P.hp = minf(ST.life, P.hp + ST.leech * .5)
-	if crit: stop = maxf(stop, .04); fx.shake = maxf(fx.shake, .13)
-	sfx("hit%d" % (randi() % 3)); if e.hp <= 0: kill(e)
+	if w > 0: sfx(("bone%d" if e.kind in ["skel", "boss"] else "flesh%d") % (randi() % 3), -1.0 if w >= 1 else -5.0)
+	if e.hp <= 0: e.push += dir2 * (9.0 if heavy else 3.5) * s; kill(e)
+
+## 頓幀＋鏡頭衝擊。輕擊有冷卻，避免群戰時連續頓住變成慢動作；重擊一律觸發
+func impact(sec: float, dir: Vector2, zoom: float) -> void:
+	if sec >= .09 or stop_cd <= 0: stop = maxf(stop, sec); stop_cd = sec + .11
+	kick += dir; kick = kick.limit_length(.6); punch = maxf(punch, zoom)
 
 func kill(e: Enemy) -> void:
-	e.dead = true; e.t = 0; e.rig.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; e.rig.mi.lod_bias = .4; kills += 1; sfx("die", -4); var v := Vector3(e.p.x, 1, e.p.y); fx.burst("bone" if e.kind == "skel" else "blood", v); if e.kind != "skel": fx.stain(e.p, 1.1 * e.rig.size)
+	e.dead = true; e.t = 0; e.rig.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; e.rig.mi.lod_bias = .4; kills += 1; sfx("kill", -2); sfx("die", -9); impact(.07, Vector2.ZERO, .3); var v := Vector3(e.p.x, 1, e.p.y); fx.burst("bone" if e.kind == "skel" else "blood", v); if e.kind != "skel": fx.stain(e.p, 1.1 * e.rig.size)
 	gain_xp(e.K.xp * (1.0 + .22 * (e.lv - 1)) * (3.0 if e.elite else 1.0)); S.ash += e.K.ash + (2 if e.elite else 0)
 	if e.frz > 0 and ST.pw.has("amu"): e.frz = 0; fx.boom(e.p, 3, true); sfx("ice"); for q in near(e.p, 3): hit(q, 1.2)
 	if ST.pw.has("ring"): P.hp = minf(ST.life, P.hp + ST.life * .03)
@@ -110,7 +123,7 @@ func gain_xp(v: float) -> void:
 
 func hurt(d: float, src) -> void:
 	if P.inv > 0 or P.dead or P.act == "leap": return
-	d = maxf(1, roundf(d * (1.0 - ST.dr))); P.hp -= d; num(Vector3(P.p.x, 2.2, P.p.y), "-%d" % d, Color("ff5a48"), 26); ui.pain(d / ST.life); fx.shake = maxf(fx.shake, .22); sfx("hurt"); fx.burst("blood", Vector3(P.p.x, 1.2, P.p.y), .5)
+	d = maxf(1, roundf(d * (1.0 - ST.dr))); P.hp -= d; num(Vector3(P.p.x, 2.2, P.p.y), "-%d" % d, Color("ff5a48"), 26); ui.pain(d / ST.life); fx.shake = maxf(fx.shake, .22); impact(.06, (P.p - src.p).normalized() * .3 if src else Vector2.ZERO, 0.0); sfx("hurt"); fx.burst("blood", Vector3(P.p.x, 1.2, P.p.y), .5)
 	if src and src.elite == "vamp": src.hp = minf(src.hpm, src.hp + src.hpm * .08)
 	if P.hp <= 0:
 		if ST.pw.has("chest") and P.guard <= 0: P.guard = 60; P.hp = ST.life * .5; P.inv = 1.5; fx.ring(P.p, 5, Color(1, .8, .5), .8); say("不屈", "傳奇胸甲抵擋了致命一擊"); return
@@ -185,7 +198,7 @@ func step(dt: float) -> void:
 	for i in range(strikes.size() - 1, -1, -1):
 		var s := strikes[i]; s.t -= dt
 		if s.t <= 0: strikes.remove_at(i); s.f.call(); if s.c.distance_to(P.p) < s.r + P.r * .4: hurt(s.dmg, s.src)
-	for f in fires: f.t -= dt; f.n -= dt; if f.n <= 0: f.n = .5; fx.burst("fire", Vector3(f.p.x, .2, f.p.y), .2); for e in near(f.p, .9): hit(e, .3, {kb = 0.0})
+	for f in fires: f.t -= dt; f.n -= dt; if f.n <= 0: f.n = .5; fx.burst("fire", Vector3(f.p.x, .2, f.p.y), .2); for e in near(f.p, .9): hit(e, .3, {kb = 0.0, w = 0.0})
 	fires = fires.filter(func(f): return f.t > 0)
 	for d in drops.duplicate():
 		d.t += dt; var k := clampf(d.t / .5, 0, 1); var q: Vector2 = d.a.lerp(d.p, k); d.n.position = Vector3(q.x, .38 + sin(k * PI) * 1.6 + (sin(time * 3) * .06 if k == 1 else 0.0), q.y); d.g.rotation.y = time * 1.5
@@ -229,20 +242,22 @@ func _pick() -> void:
 
 func _process(raw: float) -> void:
 	var dt := minf(raw, .05)
-	if stop > 0: stop -= dt; dt *= .12
+	stop_cd -= dt
+	if stop > 0: stop -= dt; dt *= .03
 	if started and not paused:
 		if bot: bot.think(dt)
 		elif not P.dead: _pick()
 		step(dt)
 	elif not started: time += dt; P.rig.position = Vector3(P.p.x, 0, P.p.y); P.rig.rotation.y = .5; P.rig.pose(dt, 0, "", 0, time)
-	if not paused: fx.tick(dt)
+	if not paused: fx.tick(dt, raw)
 	level.tick(dt, time, focus); _view(raw); ui.tick(raw)
 	if bot: bot.after(raw)
 
 func _view(dt: float) -> void:
 	focus = focus.lerp(P.p, 1.0 - exp(-dt * 7)); RenderingServer.global_shader_parameter_set("hero_pos", Vector3(P.p.x, 0, P.p.y)); lamp.position = Vector3(P.p.x + .8, 3.0, P.p.y + .8)
 	if not started: var h := Vector3(P.p.x, 0, P.p.y); cam.position = h + Vector3(3.1 + sin(time * .15) * .3, 1.7, 5.2); cam.look_at(h + Vector3(-1.35, 1.75, 0)); return
-	var j := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * fx.shake * .45; var f := Vector3(focus.x, 0, focus.y); cam.position = f + Vector3(8.7, 14.7, 8.7) + j; cam.look_at(f + Vector3(-.4, .4, -.4) + j)
+	kick *= exp(-dt * 11); punch *= exp(-dt * 9); cam.fov = 36.0 - punch * 1.6
+	var j := Vector3(kick.x, 0, kick.y) + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * fx.shake * .45; var f := Vector3(focus.x, 0, focus.y); cam.position = f + Vector3(8.7, 14.7, 8.7) + j; cam.look_at(f + Vector3(-.4, .4, -.4) + j)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not started or bot: return

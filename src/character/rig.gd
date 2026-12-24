@@ -6,6 +6,7 @@ var ph := randf() * 9.0
 var hunch := 0.0
 var robe := false
 var size := 1.0
+var jolt := 0.0  # 受擊後仰與擠壓，1 為一般受擊
 var _e: Array[Vector3] = []
 var _hip := .95
 
@@ -24,7 +25,7 @@ func _s(i: int, x: float, y: float, z: float, f: float) -> void:
 	_e[i] = _e[i].lerp(Vector3(x, y, z), f); skel.set_bone_pose_rotation(i, Quaternion.from_euler(_e[i]))
 
 func pose(dt: float, run: float, act: String, k: float, t: float) -> void:
-	var f := 1.0 - exp(-dt * (30.0 if act != "" else 14.0)); var s := sin(ph); var c := cos(ph); var idle := 1.0 - run
+	var f := 1.0 - exp(-dt * (30.0 if act != "" else 45.0 if jolt > .3 else 14.0)); var s := sin(ph); var c := cos(ph); var idle := 1.0 - run
 	var tx := hunch + .17 * run + sin(t * 1.8 + size) * .03 * idle; var ty := -s * .2 * run; var hy := s * .1 * run; var hip := .95 + absf(c) * .07 * run - .02
 	var aR := Vector3(.75 * s * run + .08, 0, -.12); var aL := Vector3(-.75 * s * run + .08, 0, .12); var fR := -.45 - .55 * run; var fL := -.4 - .75 * run
 	var lR := -.85 * s * run; var lL := .85 * s * run; var kR := .12 + maxf(0, c) * 1.15 * run; var kL := .12 + maxf(0, -c) * 1.15 * run; var wx := .35; var hx := -hunch * .8
@@ -48,6 +49,9 @@ func pose(dt: float, run: float, act: String, k: float, t: float) -> void:
 		# 法杖保持直立，只在重擊時前傾；長袍的腿部動作縮小以免布料打結
 		wx = -(aR.x + fR + tx) + (lerpf(1.1, -.35, smoothstep(0, .45, k)) if act == "over" and k < .5 else 1.1 if act == "over" else 0.0)
 		lR = clampf(lR, -.25, .25); lL = clampf(lL, -.25, .25); kR = minf(kR, .3); kL = minf(kL, .3)
+	if jolt > .01:
+		tx -= jolt * .5; hx -= jolt * .45; aL.z += jolt * .4; aR.z -= jolt * .4; kR += jolt * .2; kL += jolt * .2
+	skel.scale = Vector3(1 + .1 * jolt, 1 - .13 * jolt, 1 + .1 * jolt) * size
 	_hip = lerpf(_hip, hip, f); skel.set_bone_pose_position(0, Vector3(0, _hip, 0))
 	_s(0, 0, hy, 0, f); _s(1, tx, ty - hy, 0, f); _s(2, hx - tx * .3, -ty * .6, 0, f); _s(3, aL.x, aL.y, aL.z, f); _s(4, fL, 0, 0, f); _s(5, aR.x, aR.y, aR.z, f); _s(6, fR, 0, 0, f)
 	_s(7, lL, 0, .03, f); _s(8, kL, 0, 0, f); _s(9, lR, 0, -.03, f); _s(10, kR, 0, 0, f); _s(11, wx, 0, 0, f)
