@@ -1,0 +1,5 @@
+.godot/
+tools/sculta/
+.DS_Store
+*.import
+/build/
