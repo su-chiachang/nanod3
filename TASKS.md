@@ -113,7 +113,7 @@
 - [x] P5-07：依 Profiling 結果決定是否導入 C++ GDExtension（GPU 為瓶頸，邏輯約 0.4 ms，不需要 C++）
 - [x] P5-08：建立戰鬥、裝備、存檔自動化測試
 - [ ] P5-09：建立 Git CI Build 與 Regression Test（只有本機 tests/run.sh，沒有 CI）
-- [x] P5-10：輸出 macOS ARM64 Release Build（ad-hoc 簽章、未公證；M1 實機開啟並遊玩過）
+- [x] P5-10：輸出 macOS ARM64 Release Build（ad-hoc 簽章、未公證；M1 實機可開啟；打包版未量測有視窗時的 FPS）
 
 **驗收條件：**在 Mac mini M4 上實測 1080p／60 FPS 目標，記錄平均 FPS、Frame Time 分布、記憶體用量、設定及測試場景。關鍵遊戲流程通過測試，無已知阻斷性錯誤。
 

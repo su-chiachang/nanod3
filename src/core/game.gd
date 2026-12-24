@@ -100,8 +100,8 @@ func hit(e: Enemy, mult: float, o := {}) -> void:
 ## 頓幀＋鏡頭衝擊。輕擊有冷卻，避免群戰時連續頓住變成慢動作；重擊冷卻獨立且較長
 func impact(sec: float, dir: Vector2, zoom: float) -> void:
 	if sec >= .09:
-		if heavy_cd <= 0: stop = maxf(stop, sec); heavy_cd = sec + .4; stop_cd = sec + .25
-	elif stop_cd <= 0: stop = maxf(stop, sec); stop_cd = sec + .25
+		if heavy_cd <= 0: stop = maxf(stop, sec); heavy_cd = sec + .9; stop_cd = sec + .4
+	elif stop_cd <= 0: stop = maxf(stop, sec); stop_cd = sec + .4
 	kick += dir; kick = kick.limit_length(.6); punch = maxf(punch, zoom)
 
 func kill(e: Enemy) -> void:
@@ -161,6 +161,8 @@ func drop(it: Dictionary, p: Vector2) -> void:
 		var b := MeshInstance3D.new(); var q := QuadMesh.new(); var h: float = [0, 2, 4.5, 11][it.r]; q.size = Vector2(.16 if it.r < 3 else .42, h); q.center_offset = Vector3(0, h / 2, 0); b.mesh = q; b.material_override = fx.flat(4); b.set_instance_shader_parameter("col", c); b.rotation.y = PI / 4; b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(b)
 	world.add_child(n); var e := D.resolve(p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(.6, 1.8), .4)
 	if not D.los(p, e): e = p  # 隔著牆或箱子就留在原地，確保撿得到
+	var oc := D.nearest_open(e)
+	if oc.x >= 0: var ov := Vector2(oc) + Vector2(.5, .5); e = ov + (e - ov).limit_length(.7)  # 不可掉進主角擠不進的窄縫
 	n.position = Vector3(p.x, .5, p.y); drops.append({it = it, n = n, g = m, a = p, p = e, t = 0.0, box = Rect2()})
 	if not pot and it.r == 3: later(.35, sfx.bind("legend")); fx.flash(p, c, 8)
 func take(d: Dictionary) -> void:

@@ -102,6 +102,11 @@ func _game(arg: String, full: bool) -> void:
 	if not full:
 		var e: Enemy = g.spawn("skel", P.p + Vector2(0, 1.5), 1); e.hp = 1e6; g.ST.crit = 0.0; g.stop = 0; g.stop_cd = 0; g.heavy_cd = 0; g.hit(e, 1, {w = 1.0}); var light: float = g.stop; g.stop = 0; g.hit(e, 1, {w = 1.0}); var again: float = g.stop; g.hit(e, 1, {w = 2.0}); var hv: float = g.stop; g.stop = 0; g.hit(e, 1, {w = 2.0}); again += g.stop
 		ok(light > 0 and again == 0 and hv > light and e.jolt > 1 and e.stun > 0, "頓幀分輕重且不會連鎖"); g.stop = 0; e.rig.queue_free(); g.foes.erase(e)
+		var far := 0
+		for i in 400:
+			var rm: Dictionary = g.D.rooms[i % g.D.rooms.size()]; var it := Data.make_item(g.rng, 1, 0, "ring"); g.drop(it, rm.c + Vector2.from_angle(i * 2.4) * (i % 9)); var x: Dictionary = g.drops.pop_back(); x.n.queue_free()
+			var oc: Vector2i = g.D.nearest_open(x.p); if (Vector2(oc) + Vector2(.5, .5)).distance_to(x.p) > .71: far += 1
+		ok(far == 0, "掉落物一律在走得到的位置")
 	# 30 名敵人同時交戰
 		g.S.lvl = 6; g.ST = Data.stats(g.S); P.spawn(g.D.rooms[g.D.boss_room].c); for i in 30: g.raise(g._around(P.p, 9), 2)
 		var bot := Bot.new(g, PackedStringArray()); g.bot = bot; var t0 := Time.get_ticks_usec(); var n := 0; while n < 1500 and g.foes.any(func(e): return not e.dead and e != g.boss) and not P.dead: bot.think(dt); g.step(dt); n += 1

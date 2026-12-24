@@ -101,6 +101,9 @@ func add_solid(p: Vector2, r: float) -> void:
 
 ## 場景物都放好後呼叫一次
 func finish() -> void:
+	# 與起點不相連的小空格（擺設圍出的孤島）一律視為不可走，否則掉落物或敵人會落在到不了的地方
+	update_flow(start, W * W)
+	for i in W * W: if flow[i] == 0: nav[i] = 1
 	_astar.region = Rect2i(0, 0, W, W); _astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES; _astar.update()
 	for z in W: for x in W: if nav[z * W + x]: _astar.set_point_solid(Vector2i(x, z))
 
