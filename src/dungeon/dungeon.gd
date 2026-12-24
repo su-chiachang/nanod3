@@ -27,13 +27,9 @@ func _init(sd: int) -> void:
 	while rooms.size() < 12 and tries < 900: tries += 1; _place(Vector2i(rng.randi_range(4, 6), rng.randi_range(4, 6)))
 	var edges := _connect()
 	# 起點取離 Boss 房最遠的房間
-	var dist := {0: 0}; var q := [0]
-	while q:
-		var a: int = q.pop_front()
-		for e in edges:
-			var b: int = e[1] if e[0] == a else e[0] if e[1] == a else -1
-			if b >= 0 and not dist.has(b): dist[b] = dist[a] + 1; q.append(b)
+	var dist := _hops(edges, boss_room)
 	for k in dist: if dist[k] > dist[start_room]: start_room = k
+	dist = _hops(edges, start_room)  # 難度依「離起點幾間房」遞增
 	for i in rooms.size(): rooms[i].dist = dist.get(i, 0); rooms[i].theme = THEMES[rng.randi() % 3]
 	rooms[boss_room].theme = "boss"; rooms[start_room].theme = "start"
 	var mid := rooms.filter(func(r): return r.theme not in ["boss", "start"])
@@ -73,6 +69,15 @@ func _connect() -> Array:
 
 func is_floor(x: int, z: int) -> bool: return x >= 0 and z >= 0 and x < N and z < N and floor_cells[z * N + x] == 1
 func open_at(p: Vector2) -> bool: return is_floor(floori(p.x / C), floori(p.y / C))
+func _hops(edges: Array, from: int) -> Dictionary:
+	var dist := {from: 0}; var q := [from]
+	while q:
+		var a: int = q.pop_front()
+		for e in edges:
+			var b: int = e[1] if e[0] == a else e[0] if e[1] == a else -1
+			if b >= 0 and not dist.has(b): dist[b] = dist[a] + 1; q.append(b)
+	return dist
+
 func blocked(x: int, z: int) -> bool: return x < 0 or z < 0 or x >= W or z >= W or nav[z * W + x] == 1
 func room_at(p: Vector2) -> int:
 	var x := floori(p.x / C); var z := floori(p.y / C)
