@@ -1,4 +1,4 @@
-uniform sampler2D rock_a : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D rock_a : source_color, repeat_enable, filter_linear_mipmap;
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 uniform sampler2D noise_t : repeat_enable, filter_linear_mipmap;
 float vn(vec2 p){return texture(noise_t,p/16.).g;}

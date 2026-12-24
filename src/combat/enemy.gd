@@ -4,7 +4,7 @@ var g; var kind: String; var K: Dictionary; var rig: Rig; var p: Vector2; var a:
 var hp: float; var hpm: float; var dmg: float; var sp: float; var elite := ""; var name: String
 var st := "idle"; var t := 0.0; var cd := randf(); var wt := 1.0; var act := ""; var done := false
 var stun := 0.0; var frz := 0.0; var flash := 0.0; var push := Vector2.ZERO; var run := 0.0; var seen := 0.0
-var dead := false; var gone := false; var phase := 0; var intro := false; var mode := ""; var rain := 0.0; var los_t := 0.0; var sees := false; var home: Vector2; var room := -1; var vis := true
+var dead := false; var gone := false; var phase := 0; var intro := false; var mode := ""; var rain := 0.0; var los_t := 0.0; var sees := false; var clear := false; var home: Vector2; var nr := .5; var room := -1; var vis := true
 
 func _init(game, k: String, pos: Vector2, level: int, el := "") -> void:
 	g = game; kind = k; K = Data.FOES[k]; p = pos; home = pos; lv = level; elite = el; a = randf() * TAU
@@ -12,13 +12,14 @@ func _init(game, k: String, pos: Vector2, level: int, el := "") -> void:
 	rig = Rig.new(k, K.scale * m); g.world.add_child(rig); r = K.r * m; hpm = K.hp * (1.0 + .3 * (lv - 1)) * (3.2 if el else 1.0) * tier; hp = hpm; dmg = K.dmg * (1.0 + .15 * (lv - 1)) * (1.25 if el else 1.0) * tier
 	sp = K.sp * randf_range(.9, 1.1) * (1.4 if el == "swift" else 1.0); name = (Data.ELITE[el][0] if el else "") + K.n
 	if el: var c: Color = Data.ELITE[el][1]; rig.par("tint", Color(c.r, c.g, c.b, .55))
+	nr = minf(r, Dungeon.BODY)  # 對牆與場景物的半徑不超過導航留白，大型敵人才不會卡在窄處
 	room = g.D.room_at(p); _sync()
 
 func _sync() -> void: rig.position = Vector3(p.x, (.05 + sin(g.time * 2.0 + lv) * .04) if rig.robe else 0.0, p.y); rig.rotation.y = a
 func height() -> float: return 1.0 * rig.size
 
 func wake(chain := true) -> void:
-	if st != "idle" or dead: return
+	if st != "idle" or dead or (kind == "boss" and g.seals < g.need): return
 	st = "chase"; cd = randf_range(.2, .8)
 	if chain and kind != "boss": for q in g.foes: if q != self and q.st == "idle" and q.kind != "boss" and q.p.distance_to(p) < 6.5: q.wake(false)
 	if kind == "boss" and not intro: intro = true; g.say("燼冠主教 莫瓦倫", "「你的骨，亦將成薪。」"); g.fx.shake = .7; g.sfx("roar")
@@ -35,16 +36,17 @@ func step(dt: float) -> void:
 	var pact := ""; var k := 0.0; var go := 0.0; var frozen := frz > 0 or stun > 0
 	if frz > 0: frz -= dt
 	if stun > 0: stun -= dt
-	if push.length_squared() > .01: p = g.D.resolve(p + push * dt * 2.4, r); push *= exp(-dt * 7)
+	if push.length_squared() > .01: p = g.D.resolve(p + push * dt * 2.4, nr); push *= exp(-dt * 7)
 	if not frozen:
 		cd -= dt
 		if g.P.dead and st == "chase": st = "idle"
 		los_t -= dt
-		if los_t <= 0: los_t = .25 + randf() * .1; sees = d < 24 and g.D.los(p, g.P.p)
+		if los_t <= 0: los_t = .25 + randf() * .1; sees = d < 24 and g.D.los(p, g.P.p, Dungeon.SIGHT); clear = sees and g.D.los(p, g.P.p)
 		match st:
 			"idle": if not g.P.dead and d < (15.0 if kind == "boss" else 11.5) and sees: wake()
 			"chase":
-				var dir := d3 / maxf(d, .01) if sees else g.D.flow_dir(p) as Vector2
+				var dir := d3 / maxf(d, .01) if clear else g.D.flow_dir(p) as Vector2
+				if dir == Vector2.ZERO and sees: dir = d3 / maxf(d, .01)
 				if dir != Vector2.ZERO: a = lerp_angle(a, atan2(dir.x, dir.y), 1.0 - exp(-dt * 8))
 				var reach: float = K.rg + r * .3
 				go = 1.0 if d > K.rg * .85 + r * .3 or not sees else 0.0
@@ -53,7 +55,7 @@ func step(dt: float) -> void:
 					var sep := Vector2.ZERO
 					for q in g.foes:
 						if q != self and not q.dead: var v: Vector2 = p - q.p; var m: float = r + q.r + .15; var l := v.length_squared(); if l < m * m and l > .0001: l = sqrt(l); sep += v / l * (m - l) * 3.0
-					p = g.D.resolve(p + (dir * go + sep) * sp * dt, r); run = minf(1, run + dt * 8)
+					p = g.D.resolve(p + (dir * go + sep) * sp * dt, nr); run = minf(1, run + dt * 8)
 				if sees and d < reach + (9.0 if kind == "boss" else 0.0) and cd <= 0: _begin(d)
 			"atk":
 				t += dt; k = t / wt; pact = act
@@ -62,7 +64,7 @@ func step(dt: float) -> void:
 				if k >= 1: st = "chase"; cd = (.35 if hp < hpm * .4 else .8) if kind == "boss" else randf_range(.5, 1.3)
 		if go == 0: run = maxf(0, run - dt * 8)
 		var m2: float = r + g.P.r * .7
-		if d < m2 and d > .01 and g.P.act != "leap": p = g.D.resolve(p - d3 / d * (m2 - d), r)
+		if d < m2 and d > .01 and g.P.act != "leap": p = g.D.resolve(p - d3 / d * (m2 - d), nr)
 		rig.ph += dt * sp * 2.5 * signf(go if go != 0 else run); rig.pose(dt, run, pact, k, g.time)
 	_sync(); rig.par("flash", flash); rig.par("frost", clampf(frz * 3, 0, 1))
 

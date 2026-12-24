@@ -2,7 +2,7 @@ class_name Ui extends CanvasLayer
 ## HUD、行囊、技能樹、選單、小地圖。
 const INK := Color("e6dccb"); const DIM := Color("a99b86"); const GOLD := Color("d3a75c"); const EDGE := Color("5d4a33")
 var g; var root := Control.new(); var hud := Control.new(); var over := Overlay.new(); var font := SystemFont.new(); var bold := SystemFont.new(); var th := Theme.new()
-var orb_h: ColorRect; var orb_f: ColorRect; var lh: Label; var lf: Label; var xp: ColorRect; var slots: Array[Dictionary] = []; var bossbar: Control; var bossfill: ColorRect; var pain_r: ColorRect; var quest: Label; var quest2: Label; var ban: Label; var ban2: Label; var ban_t := 0.0; var pts: Button
+var orb_h: ColorRect; var orb_f: ColorRect; var lh: Label; var lf: Label; var xp: ColorRect; var slots: Array[Dictionary] = []; var bossbar: Control; var bossfill: ColorRect; var pain_r: TextureRect; var quest: Label; var quest2: Label; var ban: Label; var ban2: Label; var ban_t := 0.0; var pts: Button
 var title: Control; var inv: Control; var tree: Control; var menu: Control; var dead: Control; var grid: GridContainer; var eqg: GridContainer; var detail: VBoxContainer; var statl: Label; var ashl: Label; var tnodes: VBoxContainer; var sel = null; var panel: Control = null
 
 class Overlay extends Control:
@@ -28,7 +28,7 @@ func icon(n: String) -> Texture2D: return load("res://assets/icons/%s.svg" % n)
 func _ready() -> void:
 	root.theme = th; full(root); root.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(root)
 	var vg := TextureRect.new(); var gt := GradientTexture2D.new(); var gr := Gradient.new(); gr.set_color(0, Color(0, 0, 0, 0)); gr.set_color(1, Color(.01, .01, .02, .82)); gr.set_offset(0, .52); gt.gradient = gr; gt.fill = GradientTexture2D.FILL_RADIAL; gt.fill_from = Vector2(.5, .47); gt.fill_to = Vector2(1.08, 1.0); vg.texture = gt; vg.stretch_mode = TextureRect.STRETCH_SCALE; full(vg); vg.mouse_filter = Control.MOUSE_FILTER_IGNORE; root.add_child(vg)
-	pain_r = rect(Color(.6, .03, .01, 0), Vector2.ZERO, Vector2.ZERO); full(pain_r); root.add_child(pain_r)
+	pain_r = TextureRect.new(); var pg := gt.duplicate(); var pr := Gradient.new(); pr.set_color(0, Color(.6, .03, .01, 0)); pr.set_color(1, Color(.75, .03, .01, 1)); pr.set_offset(0, .35); pg.gradient = pr; pain_r.texture = pg; pain_r.stretch_mode = TextureRect.STRETCH_SCALE; pain_r.modulate.a = 0; pain_r.mouse_filter = Control.MOUSE_FILTER_IGNORE; full(pain_r); root.add_child(pain_r)
 	over.u = self; full(over); over.mouse_filter = Control.MOUSE_FILTER_IGNORE; root.add_child(over); full(hud); hud.mouse_filter = Control.MOUSE_FILTER_IGNORE; hud.visible = false; root.add_child(hud); _hud()
 	ban = lab("", 56, INK, true); ban2 = lab("", 24, GOLD); for l in [ban, ban2]: l.set_anchors_preset(Control.PRESET_CENTER_TOP); l.grow_horizontal = Control.GROW_DIRECTION_BOTH; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; root.add_child(l)
 	ban.position.y = 210; ban2.position.y = 285; ban.modulate.a = 0; ban2.modulate.a = 0
@@ -56,7 +56,7 @@ func _hud() -> void:
 func _auto() -> Vector2: var n: Array = g.near(g.P.p, 11); n.sort_custom(func(a, b): return a.p.distance_to(g.P.p) < b.p.distance_to(g.P.p)); return n[0].p if n else g.P.p + g.P.dir() * 5
 
 func say(a: String, b := "") -> void: ban.text = a; ban2.text = b; ban_t = 3.0
-func pain(k: float) -> void: pain_r.color.a = clampf(.12 + k, 0, .45)
+func pain(k: float) -> void: pain_r.modulate.a = clampf(.25 + k * 1.5, 0, .8)
 func start() -> void: title.visible = false; hud.visible = true
 func show_dead() -> void: dead.visible = true
 func key(k: int) -> bool:
@@ -81,8 +81,8 @@ func tick(dt: float) -> void:
 	for i in 8:
 		var c: float = P.cd[i]; var m: float = Data.SKILLS[i].cd; var s := slots[i]; var h := 72.0 * clampf(c / m, 0, 1) if m else 0.0; s.c.size.y = h; s.c.position.y = 74 - h; s.n.text = str(P.pots) if i == 7 else str(ceili(c)) if c > .05 and m > 1 else ""
 		s.b.self_modulate = Color(.35, .35, .35) if (i < 6 and S.rank[i] == 0) or (i == 7 and P.pots == 0) or (i == 1 and P.fury < 8) else Color.WHITE
-	pts.visible = S.pts > 0; pts.text = "技能點 %d，按 K 分配" % S.pts; pain_r.color.a = maxf(pain_r.color.a - dt * .8, .1 + .05 * sin(g.time * 6) if P.hp < g.ST.life * .25 and not P.dead else 0.0)
-	var z: int = g.D.room_at(P.p); quest.text = {start = "墓城入口", yard = "枯骸墓園", hall = "傾頹聖堂", crypt = "沉眠墓窖", ritual = "詛咒聖壇", boss = "燼火祭壇"}[g.D.rooms[z].theme] if z >= 0 else "斷垣迴廊"; quest2.text = "等級 %d，世界層級 %d\n%s" % [S.lvl, S.tier, "踏入血門" if g.portal else "尋找祭壇，終結莫瓦倫"]
+	pts.visible = S.pts > 0; pts.text = "技能點 %d，按 K 分配" % S.pts; pain_r.modulate.a = maxf(pain_r.modulate.a - dt * 1.4, .3 + .12 * sin(g.time * 6) if P.hp < g.ST.life * .25 and not P.dead else 0.0)
+	var z: int = g.D.room_at(P.p); quest.text = {start = "墓城入口", yard = "枯骸墓園", hall = "傾頹聖堂", crypt = "沉眠墓窖", ritual = "詛咒聖壇", boss = "燼火祭壇"}[g.D.rooms[z].theme] if z >= 0 else "斷垣迴廊"; quest2.text = "等級 %d，世界層級 %d\n%s" % [S.lvl, S.tier, "踏入血門" if g.portal else "前往祭壇，終結莫瓦倫" if g.seals >= g.need else "擊敗菁英取得聖印　%d / %d" % [g.seals, g.need]]
 	var b: Enemy = g.boss; bossbar.visible = b.intro and not b.dead and b.st != "idle"; bossfill.size.x = 638 * maxf(0, b.hp / b.hpm)
 
 func draw_over(o: Control) -> void:
@@ -120,6 +120,7 @@ func _map(o: Control) -> void:
 	for h in g.level.chests: if not h.open: dot.call(h.p, 4.0, Color("ffd860"))
 	if g.level.shrine and g.level.shrine.state == 0: dot.call(g.level.shrine.p, 5.0, Color("b06aff"))
 	for e in g.foes: if not e.dead and e.vis: dot.call(e.p, 7.0 if e.kind == "boss" else 4.5 if e.elite else 3.0, Color("ff4a20") if e.kind == "boss" else Color("ffb04a") if e.elite else Color("d8281c"))
+	for e in g.foes: if e.elite and not e.dead and not e.vis and g.seals < g.need: var v: Vector2 = to.call(e.p); o.draw_circle(c + v.limit_length(R - 10), 4, Color("ffb04a"))
 	if g.portal: dot.call(g.portal.p, 6.0, Color("ff3030"))
 	var bd: Vector2 = to.call(D.rooms[D.boss_room].c); if bd.length() > R - 14: bd = bd.normalized() * (R - 10)
 	o.draw_colored_polygon(PackedVector2Array([c + bd + Vector2(0, -8), c + bd + Vector2(7, 0), c + bd + Vector2(0, 8), c + bd + Vector2(-7, 0)]), Color("ff7a30"))

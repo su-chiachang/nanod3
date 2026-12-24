@@ -1,11 +1,13 @@
 extends SceneTree
 ## 執行：tests/run.sh（各段平行）。單段：godot --headless --script res://tests/run_tests.gd -- unit 或 -- run=1001
 var fails := 0
+var rs := 0
 func ok(c: bool, n: String) -> void:
 	print(("PASS  " if c else "FAIL  ") + n)
 	if not c: fails += 1
 func _initialize() -> void: run.call_deferred()
 func run() -> void:
+	var extra := OS.get_cmdline_user_args(); rs = int(extra[1]) if extra.size() > 1 else randi() % 100000; seed(rs)  # 第二個參數可重現某次亂數
 	var arg: String = (OS.get_cmdline_user_args() + PackedStringArray(["unit"]))[0]; var full := arg.begins_with("run=")
 	if not full: _data()
 	await _game(arg, full)
@@ -20,6 +22,20 @@ func _data() -> void:
 	var it := Data.make_item(r, 30, 3); ok(it.st.size() == 5, "傳奇裝備有 5 條屬性")
 	ok(Data.migrate({v = 99}).is_empty() and Data.migrate("壞檔").is_empty(), "拒絕未知版本與損毀存檔"); var old := Data.fresh(); old.erase("ash"); old.lvl = 9; var m := Data.migrate(old); ok(m.lvl == 9 and m.ash == 0, "缺欄位存檔可補齊")
 	ok(str(bytes_to_var(var_to_bytes(S))) == str(S), "存檔往返一致")
+	# 碰撞：任何落點修正後都要在地板上（曾把 Boss 從牆角推到房間外）
+	var dd := Dungeon.new(1001); dd.finish(); var out := 0; var rr := RandomNumberGenerator.new(); rr.seed = 3
+	for R in dd.rooms: for k in 400:
+		var q := Vector2(R.rect.position) * 4 + Vector2(rr.randf_range(-2, R.rect.size.x * 4 + 2), rr.randf_range(-2, R.rect.size.y * 4 + 2)); if not dd.open_at(dd.resolve(q, .5)): out += 1
+	ok(out == 0, "碰撞修正不會把角色推出牆外")
+	# 模型：左右肢體不可互相夾帶（曾因鏡像保留原件而多出一隻手腳）
+	var limb := 0
+	for n in ["hero", "skel", "ghoul", "cult", "brute", "boss"]:
+		var A := MeshLib.get_mesh(n, true).surface_get_arrays(0); var V: PackedVector3Array = A[Mesh.ARRAY_VERTEX]; var B: PackedInt32Array = A[Mesh.ARRAY_BONES]; var W: PackedFloat32Array = A[Mesh.ARRAY_WEIGHTS]
+		for i in V.size():
+			if absf(V[i].x) < .06: continue
+			for k in 4:
+				if W[i * 4 + k] > .5 and ((B[i * 4 + k] in [3, 4, 7, 8] and V[i].x < 0) or (B[i * 4 + k] in [5, 6, 9, 10] and V[i].x > 0)): limb += 1
+	ok(limb == 0, "六個角色都只有兩手兩腳")
 	# 地城：可重現、全連通
 	var bad := 0
 	for sd in 40:
@@ -38,7 +54,19 @@ func _game(arg: String, full: bool) -> void:
 		ok(blk == 0, "擺放場景物後仍可抵達所有房間")
 		g.S.seed = 1001; g.enter(); for e in g.foes: g.world.remove_child(e.rig); e.rig.free()
 		g.foes.clear(); g.boss = g.spawn("boss", Vector2(-50, -50), 1)
-		# 六種技能都能造成傷害
+		# 真實輸入事件與磁碟存檔（獨立檔名，不碰玩家進度）
+	if not full:
+		var kd := InputEventKey.new(); kd.physical_keycode = KEY_D; kd.pressed = true; Input.parse_input_event(kd); Input.flush_buffered_events(); var p0 := P.p
+		for k in 8: g.step(dt)
+		ok(P.p.x > p0.x + .3 and P.p.y < p0.y - .3, "D 鍵朝畫面右方移動"); kd = kd.duplicate(); kd.pressed = false; Input.parse_input_event(kd); Input.flush_buffered_events()
+		var sp := InputEventKey.new(); sp.physical_keycode = KEY_SPACE; sp.pressed = true; P.act = ""; P.cd.fill(0.0); g._unhandled_input(sp); ok(P.act == "roll", "空白鍵閃避"); for k in 20: g.step(dt)
+		p0 = P.p; var to := Vector2(g.D.nearest_open(p0 + Vector2(-2, 1))) + Vector2(.5, .5); P.go_to(to); for k in 75: g.step(dt)
+		if P.p.distance_to(to) >= .5: print("      點擊：起點 %s 目標 %s 現在 %s goal=%s act=%s path=%s wish=%s 附近=%s" % [p0, to, P.p, P.goal, P.act, P.path, g.wish(), g.D.solids.filter(func(s): return Vector2(s.x, s.y).distance_to(p0) < 4)])
+		ok(P.p.distance_to(to) < .5, "點擊移動抵達目標")
+		g.SAVE = "user://test_save.dat"; g.can_save = true; g.S.lvl = 7; g.S.ash = 123; g.save(); var want := str(g.S); g.S = Data.fresh(); g._load(); ok(str(g.S) == want and g.S.lvl == 7, "存檔寫入磁碟後可讀回")
+		var f := FileAccess.open(g.SAVE, FileAccess.WRITE); f.store_string("x"); f.close(); g.S = Data.fresh(); g._load(); ok(g.S.lvl == 1 and FileAccess.file_exists(g.SAVE + ".bad"), "損毀存檔會備份且不當機")
+		DirAccess.remove_absolute(g.SAVE); DirAccess.remove_absolute(g.SAVE + ".bad"); g.can_save = false; g.S.seed = 1001
+	# 六種技能都能造成傷害
 		g.S.rank = [1, 1, 1, 1, 1, 1]; g.ST = Data.stats(g.S)
 		for i in 6:
 			var e: Enemy = g.spawn("brute", P.p + Vector2(0, 2.0), 1); e.hp = 1e6; e.stun = 99; P.cd.fill(0.0); P.fury = 100; P.act = ""; P.inv = 99; g.aim = e.p
@@ -60,8 +88,13 @@ func _game(arg: String, full: bool) -> void:
 			if P.dead: deaths += 1; g.revive(); g.bot.goal = -1
 			if int(sim / dt) % 300 == 0: await process_frame
 		print("      seed %d：%.1f 分鐘，等級 %d，擊殺 %d/%d，死亡 %d，傳奇 %d，探索 %d/%d" % [sd, sim / 60, g.S.lvl, g.kills, total, deaths, g.S.eq.values().filter(func(i): return i.r == 3).size(), g.explored.size(), g.D.rooms.size()])
+		if not g.boss.dead: print("      卡住：rng=%d 主角 %s 動作=%s 目標=%s 路徑=%s 戰利品=%s 探索目標=%d 聖印 %d/%d 聖壇=%s 可見敵人=%s" % [rs, P.p, P.act, P.goal, P.path, P.loot.p if P.loot else null, bot.goal, g.seals, g.need, g.level.shrine.get("state"), g.foes.filter(func(e): return not e.dead and e.p.distance_to(P.p) < 16).map(func(e): return [e.kind, e.p, e.st, e.hp])])
 		ok(g.boss.dead, "seed %d 可通關" % sd)
 		if sd == 1001:
-			for k in 900: bot.think(dt); g.step(dt); if g.S.tier == 2: break
+			for k in 2700:
+				bot.think(dt); g.step(dt)
+				if P.dead: g.revive()
+				if g.S.tier == 2: break
+			if g.S.tier != 2: print("      血門：rng=%d 主角 %s 門 %s 目標=%s 戰利品=%s 路徑=%s 聖壇=%s 敵=%s 死=%s" % [rs, P.p, g.portal, P.goal, P.loot.p if P.loot else null, P.path, g.level.shrine.get("state"), [P.tgt.kind, P.tgt.p, g.D.los(P.p, P.tgt.p)] if P.tgt else null, P.dead])
 			ok(g.S.tier == 2, "血門通往世界層級 2")
 	g.queue_free()

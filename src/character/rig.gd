@@ -30,6 +30,7 @@ func pose(dt: float, run: float, act: String, k: float, t: float) -> void:
 	var lR := -.85 * s * run; var lL := .85 * s * run; var kR := .12 + maxf(0, c) * 1.15 * run; var kL := .12 + maxf(0, -c) * 1.15 * run; var wx := .35; var hx := -hunch * .8
 	if hunch > .5: aR.x -= .95; aL.x -= .95
 	if robe: aR = Vector3(-.55, 0, -.15); fR = -.75; wx = 1.25; hy = 0
+	if robe: lR *= .3; lL *= .3; kR *= .3; kL *= .3
 	match act:
 		"swing_r", "swing_l":
 			var d := -1.0 if act == "swing_r" else 1.0; var q := -k / .35 if k < .35 else lerpf(-1, 1.15, smoothstep(.35, .62, k))
@@ -43,6 +44,10 @@ func pose(dt: float, run: float, act: String, k: float, t: float) -> void:
 		"cast": aR = Vector3(-2.3, 0, -.25); aL = Vector3(-2.1, 0, .45); fR = -.35; fL = -.3; tx -= .15; wx = 1.6; hx -= .15
 		"roll": tx = 1.3; aR = Vector3(-1.6, 0, 0); aL = aR; lR = -1.8; lL = -1.9; kR = 2.1; kL = 2.1; hip = .5
 		"dead": tx += .1; aR = Vector3(-.4, 0, -.9); aL = Vector3(-.2, 0, .8); lR = .15; lL = -.25; kR = .3; kL = .5; hx = .3
+	if robe:
+		# 法杖保持直立，只在重擊時前傾；長袍的腿部動作縮小以免布料打結
+		wx = -(aR.x + fR + tx) + (lerpf(1.1, -.35, smoothstep(0, .45, k)) if act == "over" and k < .5 else 1.1 if act == "over" else 0.0)
+		lR = clampf(lR, -.25, .25); lL = clampf(lL, -.25, .25); kR = minf(kR, .3); kL = minf(kL, .3)
 	_hip = lerpf(_hip, hip, f); skel.set_bone_pose_position(0, Vector3(0, _hip, 0))
 	_s(0, 0, hy, 0, f); _s(1, tx, ty - hy, 0, f); _s(2, hx - tx * .3, -ty * .6, 0, f); _s(3, aL.x, aL.y, aL.z, f); _s(4, fL, 0, 0, f); _s(5, aR.x, aR.y, aR.z, f); _s(6, fR, 0, 0, f)
 	_s(7, lL, 0, .03, f); _s(8, kL, 0, 0, f); _s(9, lR, 0, -.03, f); _s(10, kR, 0, 0, f); _s(11, wx, 0, 0, f)

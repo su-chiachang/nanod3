@@ -1,11 +1,11 @@
 extends Node3D
 ## 主流程：場景、輸入、戰鬥結算、掉寶、存檔。戰鬥邏輯集中在 step(dt)，可在無畫面測試中直接推進。
-const SAVE := "user://save.dat"
+var SAVE := "user://save.dat"
 var S := Data.fresh(); var ST := {}; var D: Dungeon; var level: Level; var P: Player; var fx: Fx; var ui: Ui; var world := Node3D.new()
 var foes: Array[Enemy] = []; var drops: Array[Dictionary] = []; var shots: Array[Dictionary] = []; var strikes: Array[Dictionary] = []; var fires: Array[Dictionary] = []; var timers: Array[Dictionary] = []; var nums: Array[Dictionary] = []
 var boss: Enemy; var portal := {}; var time := 0.0; var stop := 0.0; var started := false; var paused := false; var live := true; var can_save := true
 var aim := Vector2.ZERO; var hold_l := false; var hold_r := false; var stand := false; var hover: Enemy; var hover_loot = null; var bot: Bot = null
-var cam := Camera3D.new(); var focus := Vector2.ZERO; var sun := DirectionalLight3D.new(); var lamp := OmniLight3D.new(); var env := Environment.new(); var flow_t := 0.0; var waves := {}; var explored := {}; var rng := RandomNumberGenerator.new(); var kills := 0; var run_t := 0.0
+var cam := Camera3D.new(); var focus := Vector2.ZERO; var sun := DirectionalLight3D.new(); var lamp := OmniLight3D.new(); var env := Environment.new(); var flow_t := 0.0; var waves := {}; var explored := {}; var rng := RandomNumberGenerator.new(); var kills := 0; var seals := 0; var need := 3; var run_t := 0.0
 var _snd := {}; var _voices: Array[AudioStreamPlayer] = []; var _vi := 0; var _last := {}; var amb := AudioStreamPlayer.new()
 
 func _ready() -> void:
@@ -18,7 +18,7 @@ func _setup_view() -> void:
 	env.background_mode = Environment.BG_COLOR; env.background_color = Color(.012, .016, .026); env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(.44, .47, .56); env.ambient_light_energy = .42
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 1.25; env.tonemap_white = 6.0
 	env.glow_enabled = true; env.glow_intensity = .55; env.glow_strength = 1.0; env.glow_bloom = .02; env.glow_hdr_threshold = 1.1; env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.ssao_enabled = true; env.ssao_radius = 1.3; env.ssao_intensity = 2.6; env.ssao_power = 1.6
+	env.ssao_enabled = false  # M1 上要 5.5 ms；改用 tools/bake_ao.py 烘焙的頂點 AO
 	env.volumetric_fog_enabled = true; env.volumetric_fog_density = .012; env.volumetric_fog_albedo = Color(.62, .7, .86); env.volumetric_fog_emission = Color(.05, .07, .12); env.volumetric_fog_emission_energy = .08; env.volumetric_fog_length = 48; env.volumetric_fog_ambient_inject = .1; env.volumetric_fog_anisotropy = .3
 	env.adjustment_enabled = true; env.adjustment_contrast = 1.08; env.adjustment_saturation = 1.06
 	var w := WorldEnvironment.new(); w.environment = env; add_child(w)
@@ -27,7 +27,7 @@ func _setup_view() -> void:
 	cam.fov = 36; cam.near = 1; cam.far = 70; add_child(cam); cam.make_current(); apply_settings()
 
 func apply_settings() -> void:
-	var v := get_viewport(); v.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if S.scale < 1 and live else Viewport.SCALING_3D_MODE_BILINEAR; v.scaling_3d_scale = S.scale
+	var v := get_viewport(); v.mesh_lod_threshold = 2.5; v.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if S.scale < 1 and live else Viewport.SCALING_3D_MODE_BILINEAR; v.scaling_3d_scale = S.scale
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(S.vol, .0001)))
 
 func _setup_audio() -> void:
@@ -48,8 +48,9 @@ func later(d: float, f: Callable) -> void: timers.append({t = d, f = f})
 # ---------- 地城 ----------
 func enter() -> void:
 	for c in world.get_children(): c.queue_free()
-	foes.clear(); drops.clear(); shots.clear(); strikes.clear(); fires.clear(); timers.clear(); nums.clear(); portal = {}; waves = {}; explored = {}; kills = 0; run_t = 0; fx.clear()
+	foes.clear(); drops.clear(); shots.clear(); strikes.clear(); fires.clear(); timers.clear(); nums.clear(); portal = {}; waves = {}; explored = {}; kills = 0; seals = 0; need = 0; run_t = 0; fx.clear()
 	rng.seed = hash(S.seed * 7 + S.tier); D = Dungeon.new(S.seed + S.tier * 101); level = Level.new(D); world.add_child(level); level.build(fx); var b: int = (S.tier - 1) * 6 + 1
+	var alt := 0
 	for i in D.rooms.size():
 		var R := D.rooms[i]; var lv: int = b + int(R.dist * .7)
 		if R.theme in ["start", "boss", "ritual"]: continue
@@ -57,8 +58,9 @@ func enter() -> void:
 		for pk in 2:
 			var c := D.free_spot(R.rect, .8, 3.0)
 			for n in 4 + mini(3, R.dist) + mini(2, S.tier - 1): spawn(kinds[rng.randi() % kinds.size()], _around(c, 3.2), lv)
-		if i % 2 == 0: spawn(["skel", "ghoul", "brute"][rng.randi() % (3 if R.dist > 2 else 2)], _around(R.c, 3), lv + 1, ["swift", "flame", "vamp"][rng.randi() % 3])
-	boss = spawn("boss", D.rooms[D.boss_room].c - Vector2(0, 2), b + 6); boss.a = 0
+		alt += 1
+		if alt % 2 == 1: need += 1; spawn(["skel", "ghoul", "brute"][rng.randi() % (3 if R.dist > 2 else 2)], _around(R.c, 3), lv + 1, ["swift", "flame", "vamp"][rng.randi() % 3])
+	need = mini(3, need); boss = spawn("boss", D.rooms[D.boss_room].c - Vector2(0, 2), b + 6); boss.a = 0
 	P.spawn(D.start + Vector2(0, -2)); focus = P.p; D.update_flow(P.p)
 	var tint: Color = [Color(.72, .76, .84), Color(.86, .6, .56), Color(.58, .8, .66), Color(.74, .62, .88)][(S.tier - 1) % 4]; env.volumetric_fog_albedo = tint
 func _around(c: Vector2, rad: float) -> Vector2:
@@ -76,6 +78,8 @@ func num(p: Vector3, s: String, c: Color, z := 24) -> void: nums.append({p = p +
 
 func hit(e: Enemy, mult: float, o := {}) -> void:
 	if e.dead: return
+	if e == boss and seals < need:
+		num(Vector3(e.p.x, 4, e.p.y), "封印", Color("b9a2ff"), 24); return
 	var crit: bool = randf() * 100 < ST.crit; var d: float = maxf(1, roundf(ST.atk * mult * randf_range(.9, 1.1) * (1.0 + ST.cdmg / 100.0 if crit else 1.0) * (1.2 if e.frz > 0 else 1.0)))
 	e.hp -= d; e.flash = 1; e.seen = 4; e.wake(); var h := Vector3(e.p.x, 1.1 * e.rig.size, e.p.y); num(h + Vector3(0, .9 * e.rig.size, 0), str(int(d)), Color("ffd34a") if crit else Color("f2ece0"), 36 if crit else 24)
 	var s: float = {boss = .05, brute = .4}.get(e.kind, 1.0); var q := e.p - P.p; e.push += q.normalized() * o.get("kb", 2.5) * s
@@ -86,10 +90,11 @@ func hit(e: Enemy, mult: float, o := {}) -> void:
 	sfx("hit%d" % (randi() % 3)); if e.hp <= 0: kill(e)
 
 func kill(e: Enemy) -> void:
-	e.dead = true; e.t = 0; kills += 1; sfx("die", -4); var v := Vector3(e.p.x, 1, e.p.y); fx.burst("bone" if e.kind == "skel" else "blood", v); if e.kind != "skel": fx.stain(e.p, 1.1 * e.rig.size)
+	e.dead = true; e.t = 0; e.rig.mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; e.rig.mi.lod_bias = .4; kills += 1; sfx("die", -4); var v := Vector3(e.p.x, 1, e.p.y); fx.burst("bone" if e.kind == "skel" else "blood", v); if e.kind != "skel": fx.stain(e.p, 1.1 * e.rig.size)
 	gain_xp(e.K.xp * (1.0 + .22 * (e.lv - 1)) * (3.0 if e.elite else 1.0)); S.ash += e.K.ash + (2 if e.elite else 0)
 	if e.frz > 0 and ST.pw.has("amu"): e.frz = 0; fx.boom(e.p, 3, true); sfx("ice"); for q in near(e.p, 3): hit(q, 1.2)
 	if ST.pw.has("ring"): P.hp = minf(ST.life, P.hp + ST.life * .03)
+	if e.elite: seals += 1; if seals <= need: say("聖印 %d / %d" % [seals, need], "封印已解，前往祭壇終結莫瓦倫" if seals == need else "擊敗其他菁英，解開祭壇的封印")
 	if e.elite == "flame": var c := e.p; strike(c, 3, 1.1, e.dmg * 1.3, func(): fx.boom(c, 3); sfx("boom"), null)
 	var isb := e == boss; var n := 6 if isb else 3 if e.elite else 1 if rng.randf() < .17 else 0
 	for i in n: drop(Data.make_item(rng, e.lv, 3 if isb and i == 0 else Data.roll_rarity(rng, 3.0 if isb else 2.0 if e.elite else 1.0)), e.p)
@@ -139,7 +144,9 @@ func drop(it: Dictionary, p: Vector2) -> void:
 	m.material_override = k; n.add_child(m)
 	if not pot and it.r >= 1:
 		var b := MeshInstance3D.new(); var q := QuadMesh.new(); var h: float = [0, 2, 4.5, 11][it.r]; q.size = Vector2(.16 if it.r < 3 else .42, h); q.center_offset = Vector3(0, h / 2, 0); b.mesh = q; b.material_override = fx.flat(4); b.set_instance_shader_parameter("col", c); b.rotation.y = PI / 4; b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; n.add_child(b)
-	world.add_child(n); var e := D.resolve(p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(.6, 1.8), .4); n.position = Vector3(p.x, .5, p.y); drops.append({it = it, n = n, g = m, a = p, p = e, t = 0.0, box = Rect2()})
+	world.add_child(n); var e := D.resolve(p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(.6, 1.8), .4)
+	if not D.los(p, e): e = p  # 隔著牆或箱子就留在原地，確保撿得到
+	n.position = Vector3(p.x, .5, p.y); drops.append({it = it, n = n, g = m, a = p, p = e, t = 0.0, box = Rect2()})
 	if not pot and it.r == 3: later(.35, sfx.bind("legend")); fx.flash(p, c, 8)
 func take(d: Dictionary) -> void:
 	if d.it.has("pot"):
@@ -156,7 +163,7 @@ func _open(c: Dictionary) -> void:
 	for i in 3 + c.bonus: drop(Data.make_item(rng, lv, 3 if c.bonus and i == 0 else maxi(1, Data.roll_rarity(rng, 2))), c.p + f)
 	drop({pot = true}, c.p + f)
 func _portal() -> void:
-	var c := D.rooms[D.boss_room].c as Vector2 + Vector2(0, 6); var n := Node3D.new(); n.position = Vector3(c.x, 0, c.y); n.rotation.y = PI / 4; world.add_child(n); var m := MeshInstance3D.new(); m.mesh = MeshLib.get_mesh("portal"); n.add_child(m)
+	var c := Vector2(D.nearest_open(D.rooms[D.boss_room].c + Vector2(0, 6))) + Vector2(.5, .5); var n := Node3D.new(); n.position = Vector3(c.x, 0, c.y); n.rotation.y = PI / 4; world.add_child(n); var m := MeshInstance3D.new(); m.mesh = MeshLib.get_mesh("portal"); n.add_child(m)
 	var q := MeshInstance3D.new(); var k := QuadMesh.new(); k.size = Vector2(2.9, 4.3); q.mesh = k; q.position.y = 2.1; q.material_override = fx.flat(6); q.set_instance_shader_parameter("col", Color(1, .1, .05)); n.add_child(q); var l := OmniLight3D.new(); l.light_color = Color(1, .15, .08); l.light_energy = 5; l.omni_range = 9; l.position = Vector3(0, 2, 1); n.add_child(l); portal = {p = c}
 
 # ---------- 迴圈 ----------
@@ -209,7 +216,7 @@ func _ritual(dt: float) -> void:
 		for i in 10: raise(Vector2(D.free_spot(s.room, .5, 1.5)), lv)
 	elif waves.n == 3 and not foes.any(func(e): return not e.dead and D.room_at(e.p) == D.room_at(s.p)): s.state = 2; s.chest.locked = false; say("聖壇已淨化", "寶箱已解鎖"); sfx("level")
 
-func start_game() -> void: started = true; ui.start(); say("世界層級 %d" % S.tier if S.tier > 1 else "枯骸墓園", "尋找祭壇，終結主教莫瓦倫")
+func start_game() -> void: started = true; ui.start(); say("世界層級 %d" % S.tier if S.tier > 1 else "枯骸墓園", "擊敗三名菁英取得聖印，解開祭壇的封印")
 func ground(m: Vector2) -> Vector2: var o := cam.project_ray_origin(m); var d := cam.project_ray_normal(m); var t := -o.y / d.y; return Vector2(o.x + d.x * t, o.z + d.z * t)
 func _pick() -> void:
 	var m := get_viewport().get_mouse_position(); aim = ground(m); hover = null; var o := cam.project_ray_origin(m); var d := cam.project_ray_normal(m); var b := 1e9

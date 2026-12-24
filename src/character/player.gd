@@ -43,7 +43,8 @@ func _toward(q: Vector2) -> Vector2:
 
 func step(dt: float) -> void:
 	for i in 8: cd[i] = maxf(0, cd[i] - dt)
-	inv = maxf(0, inv - dt); guard = maxf(0, guard - dt)
+	inv = maxf(0, inv - dt); if goal != null: repath = maxf(0, repath - dt)
+	guard = maxf(0, guard - dt)
 	if dead: dt_dead += dt; var q := smoothstep(0, .6, dt_dead); rig.skel.rotation.x = -q * PI / 2; rig.skel.position.y = q * .18; rig.pose(dt, 0, "dead", 0, g.time); return
 	hp = minf(g.ST.life, hp + g.ST.life * .005 * dt); var pact := ""; var k := 0.0; var moving := 0.0; var sp: float = 6.4 * (1.0 + g.ST.mspd / 100.0); var mv: Vector2 = g.wish()
 	if met: _meteors(dt)
@@ -103,7 +104,9 @@ func step(dt: float) -> void:
 			else: d = _toward(goal)
 		if d != Vector2.ZERO and act == "":
 			var o := p; p = g.D.resolve(p + d * sp * dt, r); a = lerp_angle(a, atan2(d.x, d.y), 1.0 - exp(-dt * 16)); moving = 1
-			if goal != null and p.distance_to(o) < sp * dt * .15: goal = null; path.clear()
+			if goal != null and p.distance_to(o) < sp * dt * .15:
+				if repath <= 0: repath = 1.0; path = g.D.path(p, goal)  # 被擋住先重新找路，仍不行才放棄
+				else: goal = null; path.clear()
 	run += (moving - run) * (1.0 - exp(-dt * 14)); rig.ph += dt * 11.5 * run
 	if moving > 0: foot += dt; if foot > .28: foot = 0; g.sfx("step", -12)
 	rig.position = Vector3(p.x, y, p.y); rig.rotation.y = a + spin; rig.pose(dt, run, pact, k, g.time); rig.par("flash", 0.0)

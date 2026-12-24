@@ -9,6 +9,7 @@ var floor_cells := PackedByteArray()
 var zone := PackedByteArray()        # 0 無 1 走廊 2+房間索引
 var rooms: Array[Dictionary] = []    # {rect, theme, c}
 var nav := PackedByteArray()         # 1 = 不可走
+const BODY := .5                      # 主角碰撞半徑，導航留白須與它一致
 var solids: Array[Vector3] = []      # (x, z, 半徑)
 var _bucket := {}
 var _astar := AStarGrid2D.new()
@@ -91,8 +92,8 @@ func on_trunk(p: Vector2, r: float) -> bool:
 
 func add_solid(p: Vector2, r: float) -> void:
 	solids.append(Vector3(p.x, p.y, r))
-	for z in range(floori(p.y - r - .4), ceili(p.y + r + .4)): for x in range(floori(p.x - r - .4), ceili(p.x + r + .4)):
-		if Vector2(x + .5, z + .5).distance_to(p) < r + .3 and x >= 0 and z >= 0 and x < W and z < W: nav[z * W + x] = 1
+	for z in range(floori(p.y - r - BODY), ceili(p.y + r + BODY)): for x in range(floori(p.x - r - BODY), ceili(p.x + r + BODY)):
+		if Vector2(x + .5, z + .5).distance_to(p) < r + BODY and x >= 0 and z >= 0 and x < W and z < W: nav[z * W + x] = 1
 	for z in range(floori((p.y - r) / C), floori((p.y + r) / C) + 1): for x in range(floori((p.x - r) / C), floori((p.x + r) / C) + 1):
 		var k := Vector2i(x, z)
 		if not _bucket.has(k): _bucket[k] = []
@@ -105,6 +106,14 @@ func finish() -> void:
 
 ## 將圓推出障礙物，天然形成貼牆滑行
 func resolve(p: Vector2, r: float) -> Vector2:
+	if not open_at(p):  # 已被推進牆內：回到最近的地板，不可從牆的另一側穿出
+		var best := p; var bd := 1e9; var cc := Vector2i(floori(p.x / C), floori(p.y / C))
+		for z in range(-2, 3): for x in range(-2, 3):
+			var k := cc + Vector2i(x, z)
+			if is_floor(k.x, k.y):
+				var lo := Vector2(k) * C; var q := p.clamp(lo + Vector2(r, r), lo + Vector2(C - r, C - r)); var d := q.distance_squared_to(p)
+				if d < bd: bd = d; best = q
+		p = best
 	for it in 2:
 		var cx := floori(p.x / C); var cz := floori(p.y / C)
 		for z in range(cz - 1, cz + 2): for x in range(cx - 1, cx + 2):
@@ -120,11 +129,21 @@ func resolve(p: Vector2, r: float) -> Vector2:
 				if l < m: p = Vector2(s.x, s.y) + (d / l if l > .001 else Vector2.RIGHT) * m
 	return p
 
-func los(a: Vector2, b: Vector2) -> bool:
-	var n := ceili(a.distance_to(b) / .45)
-	for i in range(1, n):
+## 半徑 BODY 的圓能否由 a 直走到 b。已貼著障礙物時，往外離開不算被擋
+## body 給 SIGHT 則只判斷視線（攻擊、索敵用）
+const SIGHT := .1
+func los(a: Vector2, b: Vector2, body := BODY) -> bool:
+	var n := ceili(a.distance_to(b) / .45); var side := (b - a).normalized().orthogonal() * maxf(body - .06, .04); var last := Vector2i(-1, -1)
+	for i in range(1, n + 1):
 		var p := a.lerp(b, float(i) / n)
-		if blocked(floori(p.x), floori(p.y)): return false
+		if not open_at(p + side) or not open_at(p - side): return false
+		var c := Vector2i(floori(p.x / C), floori(p.y / C))
+		if c == last: continue
+		last = c
+		for z in range(-1, 2): for x in range(-1, 2):
+			for s in _bucket.get(c + Vector2i(x, z), []):
+				var o := Vector2(s.x, s.y); var d := Geometry2D.get_closest_point_to_segment(o, a, b).distance_to(o)
+				if d < s.z + body - .04 and a.distance_to(o) > d + .02: return false
 	return true
 
 func nearest_open(p: Vector2) -> Vector2i:

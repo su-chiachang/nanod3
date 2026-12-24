@@ -37,7 +37,7 @@ const POWER := {weapon = "每第三次斬擊會放出一道烈焰劍波。", hel
 
 static func fresh() -> Dictionary:
 	return {v = SAVE_VERSION, lvl = 1, xp = 0, pts = 0, rank = [1, 1, 1, 0, 0, 0], pas = [0, 0, 0, 0, 0, 0], ash = 0, tier = 1, seed = 1001,
-		eq = {weapon = {slot = "weapon", r = 0, il = 1, up = 0, st = {atk = 4.0}, pow = false, name = "缺口巨劍"}}, bag = [], vol = .8, scale = .77}
+		eq = {weapon = {slot = "weapon", r = 0, il = 1, up = 0, st = {atk = 4.0}, pow = false, name = "缺口巨劍"}}, bag = [], vol = .8, scale = .67}
 
 ## 舊版或缺欄位的存檔補上預設值；結構不對就回傳空字典，由呼叫端開新檔
 static func migrate(d) -> Dictionary:
