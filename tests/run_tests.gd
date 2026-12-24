@@ -100,8 +100,8 @@ func _game(arg: String, full: bool) -> void:
 		P.inv = 0; var hp0 := P.hp; g.hurt(10, null); ok(P.hp < hp0, "主角會受傷"); P.cd.fill(0.0); P.act = ""; P.cast(6, P.p + Vector2(0, 3)); hp0 = P.hp; g.hurt(10, null); ok(P.hp == hp0, "閃避期間無敵")
 		# 打擊感：重擊頓幀較長、輕擊不可連續觸發、敵人有受擊反應
 	if not full:
-		var e: Enemy = g.spawn("skel", P.p + Vector2(0, 1.5), 1); e.hp = 1e6; g.ST.crit = 0.0; g.stop = 0; g.stop_cd = 0; g.hit(e, 1, {w = 1.0}); var light: float = g.stop; g.stop = 0; g.hit(e, 1, {w = 1.0}); var again: float = g.stop; g.hit(e, 1, {w = 2.0})
-		ok(light > 0 and again == 0 and g.stop > light and e.jolt > 1 and e.stun > 0, "頓幀分輕重且不會連鎖"); g.stop = 0; e.rig.queue_free(); g.foes.erase(e)
+		var e: Enemy = g.spawn("skel", P.p + Vector2(0, 1.5), 1); e.hp = 1e6; g.ST.crit = 0.0; g.stop = 0; g.stop_cd = 0; g.heavy_cd = 0; g.hit(e, 1, {w = 1.0}); var light: float = g.stop; g.stop = 0; g.hit(e, 1, {w = 1.0}); var again: float = g.stop; g.hit(e, 1, {w = 2.0}); var hv: float = g.stop; g.stop = 0; g.hit(e, 1, {w = 2.0}); again += g.stop
+		ok(light > 0 and again == 0 and hv > light and e.jolt > 1 and e.stun > 0, "頓幀分輕重且不會連鎖"); g.stop = 0; e.rig.queue_free(); g.foes.erase(e)
 	# 30 名敵人同時交戰
 		g.S.lvl = 6; g.ST = Data.stats(g.S); P.spawn(g.D.rooms[g.D.boss_room].c); for i in 30: g.raise(g._around(P.p, 9), 2)
 		var bot := Bot.new(g, PackedStringArray()); g.bot = bot; var t0 := Time.get_ticks_usec(); var n := 0; while n < 1500 and g.foes.any(func(e): return not e.dead and e != g.boss) and not P.dead: bot.think(dt); g.step(dt); n += 1

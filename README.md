@@ -16,3 +16,13 @@
 | `godot -- --bot --bench --secs=7` | 30 敵群戰效能量測 |
 
 效能數據見 `reports/performance.md`，進度見 `TASKS.md`。
+
+## 打包 macOS App
+
+需要 Godot 4.8 的 export templates。
+
+```sh
+mkdir -p build && godot --headless --export-release macOS build/AshenRealm.app
+```
+
+產出為 ad-hoc 簽章、未公證，只適合在自己的 Mac 上執行。

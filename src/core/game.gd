@@ -3,7 +3,7 @@ extends Node3D
 var SAVE := "user://save.dat"
 var S := Data.fresh(); var ST := {}; var D: Dungeon; var level: Level; var P: Player; var fx: Fx; var ui: Ui; var world := Node3D.new()
 var foes: Array[Enemy] = []; var drops: Array[Dictionary] = []; var shots: Array[Dictionary] = []; var strikes: Array[Dictionary] = []; var fires: Array[Dictionary] = []; var timers: Array[Dictionary] = []; var nums: Array[Dictionary] = []
-var boss: Enemy; var portal := {}; var time := 0.0; var stop := 0.0; var stop_cd := 0.0; var kick := Vector2.ZERO; var punch := 0.0; var started := false; var paused := false; var live := true; var can_save := true
+var boss: Enemy; var portal := {}; var time := 0.0; var stop := 0.0; var stop_cd := 0.0; var heavy_cd := 0.0; var kick := Vector2.ZERO; var punch := 0.0; var started := false; var paused := false; var live := true; var can_save := true
 var aim := Vector2.ZERO; var hold_l := false; var hold_r := false; var stand := false; var hover: Enemy; var hover_loot = null; var bot: Bot = null
 var cam := Camera3D.new(); var focus := Vector2.ZERO; var sun := DirectionalLight3D.new(); var lamp := OmniLight3D.new(); var env := Environment.new(); var flow_t := 0.0; var waves := {}; var explored := {}; var rng := RandomNumberGenerator.new(); var kills := 0; var seals := 0; var need := 3; var run_t := 0.0
 var _snd := {}; var _voices: Array[AudioStreamPlayer] = []; var _vi := 0; var _last := {}; var amb := AudioStreamPlayer.new()
@@ -97,9 +97,11 @@ func hit(e: Enemy, mult: float, o := {}) -> void:
 	if w > 0: sfx(("bone%d" if e.kind in ["skel", "boss"] else "flesh%d") % (randi() % 3), -1.0 if w >= 1 else -5.0)
 	if e.hp <= 0: e.push += dir2 * (9.0 if heavy else 3.5) * s; kill(e)
 
-## 頓幀＋鏡頭衝擊。輕擊有冷卻，避免群戰時連續頓住變成慢動作；重擊一律觸發
+## 頓幀＋鏡頭衝擊。輕擊有冷卻，避免群戰時連續頓住變成慢動作；重擊冷卻獨立且較長
 func impact(sec: float, dir: Vector2, zoom: float) -> void:
-	if sec >= .09 or stop_cd <= 0: stop = maxf(stop, sec); stop_cd = sec + .11
+	if sec >= .09:
+		if heavy_cd <= 0: stop = maxf(stop, sec); heavy_cd = sec + .4; stop_cd = sec + .25
+	elif stop_cd <= 0: stop = maxf(stop, sec); stop_cd = sec + .25
 	kick += dir; kick = kick.limit_length(.6); punch = maxf(punch, zoom)
 
 func kill(e: Enemy) -> void:
@@ -242,7 +244,7 @@ func _pick() -> void:
 
 func _process(raw: float) -> void:
 	var dt := minf(raw, .05)
-	stop_cd -= dt
+	stop_cd -= dt; heavy_cd -= dt
 	if stop > 0: stop -= dt; dt *= .03
 	if started and not paused:
 		if bot: bot.think(dt)
